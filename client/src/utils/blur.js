@@ -1,5 +1,5 @@
-// Draws the image on a canvas and pixelates the chosen areas.
-// Boxes are relative (0..1), the same shape the server returns.
+// Draws the photo on a canvas, and (TODO) hides the sensitive areas.
+// Boxes are relative (0..1): { x, y, width, height }, the same shape the server returns.
 // Re-drawing on a canvas also REMOVES all metadata (GPS etc.) from the downloaded copy.
 
 export function drawWithBlur(canvas, image, boxes) {
@@ -9,24 +9,25 @@ export function drawWithBlur(canvas, image, boxes) {
   ctx.drawImage(image, 0, 0);
 
   boxes.forEach((box) => {
+    // Convert the relative box (0..1) to pixels on this canvas
     const x = Math.round(box.x * canvas.width);
     const y = Math.round(box.y * canvas.height);
     const w = Math.max(1, Math.round(box.width * canvas.width));
     const h = Math.max(1, Math.round(box.height * canvas.height));
-    pixelate(ctx, x, y, w, h);
+
+    hideArea(ctx, x, y, w, h);
   });
 }
 
-function pixelate(ctx, x, y, w, h) {
-  const block = Math.max(8, Math.round(Math.min(w, h) / 6));
-  const { data } = ctx.getImageData(x, y, w, h);
-  for (let by = 0; by < h; by += block) {
-    for (let bx = 0; bx < w; bx += block) {
-      const i = (by * w + bx) * 4;
-      ctx.fillStyle = `rgb(${data[i]}, ${data[i + 1]}, ${data[i + 2]})`;
-      ctx.fillRect(x + bx, y + by, Math.min(block, w - bx), Math.min(block, h - by));
-    }
-  }
+// TODO (blur feature): hide the area at (x, y) with size w × h.
+// Ideas:
+//   - pixelate: read the pixels with ctx.getImageData and paint big squares
+//   - blur: ctx.filter = "blur(12px)" and draw the image again only inside the area
+//   - black box: ctx.fillRect
+//   - let the user choose the style (and save it in the user's preferences)
+// Make sure the text can NOT be read after hiding, even on big text like license plates.
+function hideArea(ctx, x, y, w, h) {
+  // not implemented yet: the photo stays clear
 }
 
 export function downloadCanvas(canvas, fileName = "queenb-safe-photo.jpg") {

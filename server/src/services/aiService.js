@@ -1,3 +1,5 @@
+import { ocrAnalyze } from "./ocrService.js";
+
 // AI & Image Processing team works here.
 //
 // analyzeImage() must return a list of findings in THIS shape (see docs/API.md):
@@ -18,6 +20,8 @@ export async function analyzeImage(buffer, mimeType) {
   switch (PROVIDER) {
     case "mock":
       return mockAnalyze();
+    case "tesseract":
+      return ocrAnalyze(buffer); // real OCR + our text rules (see ocrService.js)
     // TODO: add a real provider, for example:
     // case "google-vision": return googleVisionAnalyze(buffer);
     // case "openai":        return openAIAnalyze(buffer, mimeType);

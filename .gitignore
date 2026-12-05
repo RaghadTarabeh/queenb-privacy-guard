@@ -21,3 +21,6 @@ Thumbs.db
 # logs
 npm-debug.log*
 *.log
+
+# OCR language files (copied automatically from node_modules)
+.tesseract-data/
