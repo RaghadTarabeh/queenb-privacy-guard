@@ -1,0 +1,31 @@
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import { connectDB } from "./config/db.js";
+import scanRoutes from "./routes/scanRoutes.js";
+import { errorHandler } from "./middleware/errorHandler.js";
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.use(
+  cors({
+    origin: [process.env.CLIENT_URL || "http://localhost:5173", /^chrome-extension:\/\//],
+  })
+);
+app.use(express.json());
+
+// Health check: open http://localhost:5000/api/health to see that the server is alive
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.use("/api/scans", scanRoutes);
+
+// Must be last: catches every error from the routes above
+app.use(errorHandler);
+
+await connectDB();
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});

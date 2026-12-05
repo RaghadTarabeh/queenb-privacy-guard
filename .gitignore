@@ -1,0 +1,23 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+build/
+
+# secrets
+.env
+.env.local
+*.pem
+
+# test photos (may contain personal info)
+test-images/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/settings.json
+
+# logs
+npm-debug.log*
+*.log
