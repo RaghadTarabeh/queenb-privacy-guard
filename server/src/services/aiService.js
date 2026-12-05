@@ -1,4 +1,5 @@
 import { ocrAnalyze } from "./ocrService.js";
+import { barcodeAnalyze } from "./barcodeService.js";
 
 // AI & Image Processing team works here.
 //
@@ -20,8 +21,16 @@ export async function analyzeImage(buffer, mimeType) {
   switch (PROVIDER) {
     case "mock":
       return mockAnalyze();
-    case "tesseract":
-      return ocrAnalyze(buffer); // real OCR + our text rules (see ocrService.js)
+    case "tesseract": {
+      // Runs on our own server. Two checks at the same time:
+      //   ocrAnalyze     -> text in the photo (phones, addresses, schools...)
+      //   barcodeAnalyze -> barcodes and QR codes (boarding passes, links...)
+      const [textFindings, codeFindings] = await Promise.all([
+        ocrAnalyze(buffer),
+        barcodeAnalyze(buffer),
+      ]);
+      return [...codeFindings, ...textFindings];
+    }
     // TODO: add a real provider, for example:
     // case "google-vision": return googleVisionAnalyze(buffer);
     // case "openai":        return openAIAnalyze(buffer, mimeType);
