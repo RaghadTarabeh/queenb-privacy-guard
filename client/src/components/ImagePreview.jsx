@@ -1,87 +1,147 @@
 import { useEffect, useRef, useState } from "react";
-import { drawWithBlur, downloadCanvas } from "../utils/blur.js";
+import { BLUR_LEVELS, drawWithBlur, downloadCanvas } from "../utils/blur.js";
+import BlurPopover from "./BlurPopover.jsx";
 
-// Shows the photo, marks the sensitive areas, lets the user blur them,
-// draw extra areas by dragging, and download a safe copy.
-export default function ImagePreview({ imageUrl, findings }) {
+const MIN_DRAG_SIZE = 0.01;
+
+function getRelativePoint(canvas, event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+    y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+  };
+}
+
+function getDragBox(start, end) {
+  return {
+    x: Math.min(start.x, end.x),
+    y: Math.min(start.y, end.y),
+    width: Math.abs(end.x - start.x),
+    height: Math.abs(end.y - start.y),
+  };
+}
+
+function createManualArea(box, id) {
+  return {
+    id,
+    box,
+    type: "Manual area",
+    source: "manual",
+    level: BLUR_LEVELS.SOLID,
+  };
+}
+
+export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, canUndo }) {
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
-  const [blurred, setBlurred] = useState([]);   // indexes of findings to blur
-  const [manualBoxes, setManualBoxes] = useState([]);
+  const canvasWrapRef = useRef(null);
+  const activeTriggerRef = useRef(null);
+  const pendingFocusRef = useRef(null);
+  const manualIdRef = useRef(0);
+
   const [dragStart, setDragStart] = useState(null);
-
-  const boxedFindings = findings.filter((f) => f.box);
-
-  // By default, blur every high/medium finding
-  useEffect(() => {
-    setBlurred(boxedFindings.map((f, i) => (f.severity !== "low" ? i : null)).filter((i) => i !== null));
-    setManualBoxes([]);
-  }, [findings]);
+  const [openAreaId, setOpenAreaId] = useState(null);
+  const openArea = areas.find((area) => area.id === openAreaId);
 
   function redraw() {
     const img = imgRef.current;
     if (!img || !img.complete) return;
-    const boxes = [...blurred.map((i) => boxedFindings[i].box), ...manualBoxes];
-    drawWithBlur(canvasRef.current, img, boxes);
+    drawWithBlur(canvasRef.current, img, areas);
   }
 
-  useEffect(redraw, [blurred, manualBoxes, imageUrl]);
+  useEffect(redraw, [areas, imageUrl]);
 
-  function toggle(i) {
-    setBlurred((prev) => (prev.includes(i) ? prev.filter((x) => x !== i) : [...prev, i]));
-  }
+  useEffect(() => {
+    if (openAreaId || !pendingFocusRef.current) return;
+    pendingFocusRef.current.focus();
+    pendingFocusRef.current = null;
+  }, [openAreaId]);
 
-  function relativePoint(e) {
-    const r = canvasRef.current.getBoundingClientRect();
-    return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
-  }
-
-  function handleMouseUp(e) {
+  function handleMouseUp(event) {
     if (!dragStart) return;
-    const end = relativePoint(e);
-    const box = {
-      x: Math.min(dragStart.x, end.x),
-      y: Math.min(dragStart.y, end.y),
-      width: Math.abs(end.x - dragStart.x),
-      height: Math.abs(end.y - dragStart.y),
-    };
+    const box = getDragBox(dragStart, getRelativePoint(canvasRef.current, event));
     setDragStart(null);
-    if (box.width > 0.01 && box.height > 0.01) setManualBoxes((prev) => [...prev, box]);
+
+    if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
+
+    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`);
+    activeTriggerRef.current = null;
+    onAreasChange([...areas, newArea]);
+    setOpenAreaId(newArea.id);
+  }
+
+  function closePopover(restoreFocus = false) {
+    if (restoreFocus && activeTriggerRef.current) {
+      pendingFocusRef.current = activeTriggerRef.current;
+    }
+    setOpenAreaId(null);
+  }
+
+  function selectLevel(level) {
+    if (!openArea) return;
+    if (openArea.level !== level) {
+      onAreasChange(areas.map((area) => (area.id === openArea.id ? { ...area, level } : area)));
+    }
+    closePopover(true);
+  }
+
+  function removeArea() {
+    if (!openArea) return;
+    onAreasChange(areas.filter((area) => area.id !== openArea.id));
+    activeTriggerRef.current = null;
+    setOpenAreaId(null);
   }
 
   return (
     <div className="preview">
       <img ref={imgRef} src={imageUrl} alt="" onLoad={redraw} hidden />
 
-      <div className="canvas-wrap">
+      <div ref={canvasWrapRef} className="canvas-wrap">
         <canvas
           ref={canvasRef}
-          onMouseDown={(e) => setDragStart(relativePoint(e))}
+          onMouseDown={(event) => setDragStart(getRelativePoint(canvasRef.current, event))}
           onMouseUp={handleMouseUp}
         />
-        {/* Clickable frames on top of each sensitive area */}
-        {boxedFindings.map((f, i) => (
+
+        {areas.map((area) => (
           <button
-            key={i}
-            className={`box box-${f.severity} ${blurred.includes(i) ? "is-blurred" : ""}`}
+            key={area.id}
+            className={`box${openAreaId === area.id ? " is-selected" : ""}`}
             style={{
-              left: `${f.box.x * 100}%`,
-              top: `${f.box.y * 100}%`,
-              width: `${f.box.width * 100}%`,
-              height: `${f.box.height * 100}%`,
+              left: `${area.box.x * 100}%`,
+              top: `${area.box.y * 100}%`,
+              width: `${area.box.width * 100}%`,
+              height: `${area.box.height * 100}%`,
             }}
-            title={blurred.includes(i) ? "Click to show" : "Click to blur"}
-            onClick={() => toggle(i)}
+            type="button"
+            aria-label={`${area.type}: ${area.level} blur. Click to change.`}
+            aria-controls="blur-popover"
+            aria-expanded={openAreaId === area.id}
+            onClick={(event) => {
+              activeTriggerRef.current = event.currentTarget;
+              setOpenAreaId(area.id);
+            }}
           />
         ))}
+
+        {openArea && (
+          <BlurPopover
+            area={openArea}
+            containerRef={canvasWrapRef}
+            onSelect={selectLevel}
+            onRemove={removeArea}
+            onClose={closePopover}
+          />
+        )}
       </div>
-      <p className="hint">Click a frame to blur / unblur it. Drag on the photo to blur anything else.</p>
+
+      <p className="hint">Click a frame to choose its blur level. Drag on the photo to add an area.</p>
 
       <div className="actions">
-        <button onClick={() => setManualBoxes((p) => p.slice(0, -1))} disabled={!manualBoxes.length}>
+        <button type="button" onClick={onUndo} disabled={!canUndo}>
           Undo
         </button>
-        <button className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
+        <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
           Download safe photo
         </button>
       </div>

@@ -1,61 +1,67 @@
 import RGB from "./RGB.js";
 
+export const BLUR_LEVELS = {
+  LIGHT: "light",
+  STRONG: "strong",
+  SOLID: "solid",
+};
+
+export const BLUR_LEVEL_OPTIONS = [
+  { id: BLUR_LEVELS.LIGHT, label: "Low" },
+  { id: BLUR_LEVELS.STRONG, label: "Medium" },
+  { id: BLUR_LEVELS.SOLID, label: "High" },
+];
+
 const BLUR_SIZES = {
-  low: 3,
-  medium: 9,
-  high: 15,
+  [BLUR_LEVELS.LIGHT]: 3,
+  [BLUR_LEVELS.STRONG]: 15,
+  [BLUR_LEVELS.SOLID]: 25,
 };
 const BLUR_PASSES = 3;
+const VALID_LEVELS = Object.values(BLUR_LEVELS);
 
-// Draws the photo on a canvas and covers the sensitive areas.
-// Boxes are relative (0..1): { x, y, width, height }, the same shape the server returns.
-// Re-drawing on a canvas also REMOVES all metadata (GPS etc.) from the downloaded copy.
-
-export function drawWithBlur(canvas, image, boxes, level = "low") {
-  const size = BLUR_SIZES[level];
-  if (!Number.isInteger(size)) {
-    throw new Error(`Unknown blur level: ${level}`);
-  }
-
+export function drawWithBlur(canvas, image, areas) {
   const ctx = canvas.getContext("2d");
   canvas.width = image.naturalWidth;
   canvas.height = image.naturalHeight;
   ctx.drawImage(image, 0, 0);
 
-  if (!boxes.length) return;
+  if (!areas.length) return;
 
-  const pixelBoxes = boxes.map((box) => {
-    // Convert the relative box (0..1) to pixels on this canvas
-    const x = Math.round(box.x * canvas.width);
-    const y = Math.round(box.y * canvas.height);
-    const w = Math.max(1, Math.round(box.width * canvas.width));
-    const h = Math.max(1, Math.round(box.height * canvas.height));
-
-    return { x, y, w, h };
-  });
-
+  const pixelAreas = areas.map((area) => toPixelArea(area, canvas));
   let source = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
-  for (let pass = 0; pass < BLUR_PASSES; pass++) {
-    const output = ctx.createImageData(canvas.width, canvas.height);
-    output.data.set(source.data);
-
-    pixelBoxes.forEach((box) => {
-      blurAreaWithSoftEdge(source, output, box, size);
-    });
-
-    source = output;
+  for (const area of pixelAreas) {
+    const blurSize = BLUR_SIZES[area.level] ?? BLUR_SIZES[BLUR_LEVELS.SOLID];
+    for (let pass = 0; pass < BLUR_PASSES; pass++) {
+      const output = ctx.createImageData(canvas.width, canvas.height);
+      output.data.set(source.data);
+      blurArea(source, output, area.box, blurSize);
+      source = output;
+    }
   }
 
   ctx.putImageData(source, 0, 0);
 }
 
-function blurAreaWithSoftEdge(source, output, box, size) {
-  const padding = size;
-  const left = Math.max(0, box.x - padding);
-  const right = Math.min(source.width, box.x + box.w + padding);
-  const top = Math.max(0, box.y - padding);
-  const bottom = Math.min(source.height, box.y + box.h + padding);
+function toPixelArea(area, canvas) {
+  const level = VALID_LEVELS.includes(area.level) ? area.level : BLUR_LEVELS.SOLID;
+  return {
+    level,
+    box: {
+      x: Math.round(area.box.x * canvas.width),
+      y: Math.round(area.box.y * canvas.height),
+      width: Math.max(1, Math.round(area.box.width * canvas.width)),
+      height: Math.max(1, Math.round(area.box.height * canvas.height)),
+    },
+  };
+}
+
+function blurArea(source, output, box, size) {
+  const left = Math.max(0, box.x);
+  const right = Math.min(source.width, box.x + box.width);
+  const top = Math.max(0, box.y);
+  const bottom = Math.min(source.height, box.y + box.height);
 
   for (let py = top; py < bottom; py++) {
     for (let px = left; px < right; px++) {
@@ -68,7 +74,7 @@ function blurAreaWithSoftEdge(source, output, box, size) {
   }
 }
 
-export function downloadCanvas(canvas, fileName = "queenb-safe-photo.jpg") {
+export function downloadCanvas(canvas, fileName = " -safe-photo.jpg") {
   canvas.toBlob(
     (blob) => {
       const a = document.createElement("a");
