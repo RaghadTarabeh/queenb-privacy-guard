@@ -19,6 +19,7 @@ import { visionAnalyze } from "./visionService.js";
 // Boxes are RELATIVE (0..1) so they work for any image size on the screen.
 
 const PROVIDER = process.env.AI_PROVIDER || "mock";
+let activeScans = 0;
 
 export async function analyzeImage(buffer, mimeType, allowExternalAI = false, coverage = {}) {
   switch (PROVIDER) {
@@ -30,14 +31,26 @@ export async function analyzeImage(buffer, mimeType, allowExternalAI = false, co
       //   barcodeAnalyze -> barcodes and QR codes (boarding passes, links...)      our server
       //   visionAnalyze  -> objects (passport, ID card, house number, uniform...)  OpenAI,
       //                     requires server opt-in and consent for this scan
-      const [textFindings, codeFindings, objectFindings, people] = await Promise.all([
-        ocrAnalyze(buffer),
-        barcodeAnalyze(buffer),
-        visionAnalyze(buffer, allowExternalAI),
-        detectPeople(buffer).catch(() => ({ findings: [], coverage: { face: "failed", person: "failed" } })),
-      ]);
-      Object.assign(coverage, people.coverage);
-      return mergeFindings([...codeFindings, ...textFindings, ...people.findings], objectFindings);
+      if (activeScans >= 2) {
+        throw Object.assign(new Error("Scanner busy. Please retry."), { status: 503 });
+      }
+      activeScans++;
+      try {
+        // Keep the slot until all siblings settle, including on a failed scan.
+        const results = await Promise.allSettled([
+          ocrAnalyze(buffer),
+          barcodeAnalyze(buffer),
+          visionAnalyze(buffer, allowExternalAI),
+          detectPeople(buffer).catch(() => ({ findings: [], coverage: { face: "failed", person: "failed" } })),
+        ]);
+        const failure = results.find(r => r.status === "rejected");
+        if (failure) throw failure.reason;
+        const [textFindings, codeFindings, objectFindings, people] = results.map(r => r.value);
+        Object.assign(coverage, people.coverage);
+        return mergeFindings([...codeFindings, ...textFindings, ...people.findings], objectFindings);
+      } finally {
+        activeScans--;
+      }
     }
     default:
       throw new Error(`Unknown AI_PROVIDER: ${PROVIDER}`);

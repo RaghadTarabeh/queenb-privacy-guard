@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import sharp from "sharp";
 import { iou } from "./geometry.js";
 import { createWorker, OEM } from "tesseract.js";
+import { detectorWorker } from "./detectorWorker.js";
 import { findSensitiveText, maskText, normalizeText } from "./textRules.js";
 
 const require = createRequire(import.meta.url);
@@ -40,20 +41,17 @@ const PASSES = {
   numbers: "eng",
   signs: LANGUAGES.join("+"),
 };
-const workers = {};
-
-function getWorker(pass) {
-  if (!workers[pass]) {
+const readers = Object.entries(PASSES).map(([pass, languages]) => ({
+  pass,
+  use: detectorWorker(async () => {
     prepareLanguageFiles();
-    console.log(`Starting OCR "${pass}" reader (first time takes a few seconds)...`);
-    workers[pass] = createWorker(PASSES[pass], OEM.LSTM_ONLY, {
-      langPath: LANG_DIR,
-      cachePath: LANG_DIR,
-      gzip: true,
+    return createWorker(languages, OEM.LSTM_ONLY, {
+      langPath: LANG_DIR, cachePath: LANG_DIR, gzip: true,
+      // Job rejections are handled by detectorWorker. Avoid the default uncaught throw.
+      errorHandler: () => {},
     });
-  }
-  return workers[pass];
-}
+  }),
+}));
 
 // ---------- 3. Read the photo ----------
 export async function ocrAnalyze(buffer) {
@@ -64,14 +62,18 @@ export async function ocrAnalyze(buffer) {
   const target = side <= 480 ? side * 2 : MAX_SIDE;
   const { data: image, info } = await input.rotate()
     .resize({ width: target, height: target, fit: "inside", withoutEnlargement: side > 480 })
-    .grayscale().png().toBuffer({ resolveWithObject: true });
+    .grayscale().png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
 
   const findings = [];
   // Scan-scoped evidence only. Never attach recognized strings to API objects.
   const evidence = new WeakMap();
-  for (const pass of Object.keys(PASSES)) {
-    const worker = await getWorker(pass);
-    const { data } = await worker.recognize(image, {}, { blocks: true });
+  // Two fixed workers; preserve pass order for evidence, confidence and deduplication.
+  const passes = await Promise.allSettled(readers.map(({ use }) =>
+    use(worker => worker.recognize(image, {}, { blocks: true }))));
+  for (const [i, result] of passes.entries()) {
+    if (result.status === "rejected") throw result.reason;
+    const { pass, use } = readers[i];
+    const { data } = result.value;
     // Mixed-script segmentation can split one Arabic sign into separate rows.
     // Retry only small unmatched Arabic crops, on the same worker and full frame.
     const before = findings.length;
@@ -85,7 +87,7 @@ export async function ocrAnalyze(buffer) {
       const retry = await sharp(buffer).rotate()
         .resize({ width: Math.round(side * 1.5), height: Math.round(side * 1.5), fit: "inside" })
         .grayscale().threshold(225).png().toBuffer({ resolveWithObject: true });
-      const second = await worker.recognize(retry.data, {}, { blocks: true });
+      const second = await use(worker => worker.recognize(retry.data, {}, { blocks: true }));
       for (const block of second.data.blocks || []) {
         for (const paragraph of block.paragraphs || []) {
           findings.push(...locateLines(paragraph.lines || [], retry.info, evidence));
