@@ -16,7 +16,11 @@ export async function createScan(req, res, next) {
     const metadata = await readMetadata(buffer);
 
     // 2. Things that can be SEEN in the image (AI)
-    const aiFindings = await analyzeImage(buffer, req.file.mimetype);
+    // Multer returns strings for single fields and arrays for duplicates.
+    const allowExternalAI = req.body?.allowExternalAI === "true";
+    const coverage = {};
+    const aiFindings = await analyzeImage(buffer, req.file.mimetype, allowExternalAI, coverage);
+    if (coverage.face) metadata.peopleDetection = coverage;
 
     // 3. Combine everything into one report with a risk level
     const report = buildReport({ metadata, aiFindings });
@@ -32,6 +36,9 @@ export async function createScan(req, res, next) {
 
     res.json(report);
   } catch (err) {
+    if (/^Input buffer (?:contains unsupported image format|has corrupt header|is empty)/i.test(err?.message || "")) {
+      return res.status(400).json({ error: "The image could not be decoded." });
+    }
     next(err);
   }
 }

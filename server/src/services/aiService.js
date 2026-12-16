@@ -1,5 +1,8 @@
+import { iou } from "./geometry.js";
+import { detectPeople } from "./peopleService.js";
 import { ocrAnalyze } from "./ocrService.js";
 import { barcodeAnalyze } from "./barcodeService.js";
+import { visionAnalyze } from "./visionService.js";
 
 // AI & Image Processing team works here.
 //
@@ -17,23 +20,25 @@ import { barcodeAnalyze } from "./barcodeService.js";
 
 const PROVIDER = process.env.AI_PROVIDER || "mock";
 
-export async function analyzeImage(buffer, mimeType) {
+export async function analyzeImage(buffer, mimeType, allowExternalAI = false, coverage = {}) {
   switch (PROVIDER) {
     case "mock":
       return mockAnalyze();
     case "tesseract": {
-      // Runs on our own server. Two checks at the same time:
-      //   ocrAnalyze     -> text in the photo (phones, addresses, schools...)
-      //   barcodeAnalyze -> barcodes and QR codes (boarding passes, links...)
-      const [textFindings, codeFindings] = await Promise.all([
+      // People detection always stays local, independent of Vision consent.
+      //   ocrAnalyze     -> text in the photo (phones, addresses, schools...)      our server
+      //   barcodeAnalyze -> barcodes and QR codes (boarding passes, links...)      our server
+      //   visionAnalyze  -> objects (passport, ID card, house number, uniform...)  OpenAI,
+      //                     requires server opt-in and consent for this scan
+      const [textFindings, codeFindings, objectFindings, people] = await Promise.all([
         ocrAnalyze(buffer),
         barcodeAnalyze(buffer),
+        visionAnalyze(buffer, allowExternalAI),
+        detectPeople(buffer).catch(() => ({ findings: [], coverage: { face: "failed", person: "failed" } })),
       ]);
-      return [...codeFindings, ...textFindings];
+      Object.assign(coverage, people.coverage);
+      return mergeFindings([...codeFindings, ...textFindings, ...people.findings], objectFindings);
     }
-    // TODO: add a real provider, for example:
-    // case "google-vision": return googleVisionAnalyze(buffer);
-    // case "openai":        return openAIAnalyze(buffer, mimeType);
     default:
       throw new Error(`Unknown AI_PROVIDER: ${PROVIDER}`);
   }
@@ -57,4 +62,24 @@ function mockAnalyze() {
       demo: true,
     },
   ];
+}
+
+// Prefer readable text only for comparable regions. Preserve broader evidence.
+export function mergeFindings(exact, objects) {
+  const merged = [...exact];
+  for (const object of objects) {
+    const index = merged.findIndex(f => {
+      if (!f.box || !object.box || f.source === "barcode") return false;
+      const equivalent = f.type === object.type ||
+        (f.type === "address" && object.type === "street_sign") ||
+        (f.type === "street_sign" && object.type === "address");
+      return equivalent && iou(f.box, object.box) >= 0.65;
+    });
+    if (index < 0) merged.push(object);
+    else if (object.type === "address" && merged[index].type === "street_sign") {
+      // Keep the stronger classification with its own confidence and the text region.
+      merged[index] = { ...object, box: merged[index].box };
+    }
+  }
+  return merged;
 }
