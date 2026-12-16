@@ -45,6 +45,19 @@ The [OpenCV Zoo demo](https://github.com/opencv/opencv_zoo/blob/48b10fa505aeb51f
 
 The local reference origin/feature/image-blur at 5aee9c6 builds auto IDs after filtering boxed findings and defaults all to SOLID. That level applies three averaging passes with size 25. The current branch selects high/medium boxed indexes and its hideArea is a stub. Overlapping person buttons may cover smaller face buttons. Verify keyboard and pointer access, browser EXIF handling and downloaded pixels in the UI before relying on the result.
 
+## Person scale evaluation
+
+Run these commands separately in the server folder. Both use local ONNX weights, the same in-memory drawings and the same matching threshold. They do not load the web server, database or Vision.
+
+```powershell
+node scripts/people-holdout.js --single-scale
+node scripts/people-holdout.js
+```
+
+Use the earlier evaluate-coverage.js scenes for development. Keep people-holdout.js separate from tuning. The holdout includes original vector drawings with approximate visible rectangles, three negative scenes, and a separate printed-figure probe. The printed figure is excluded from subject metrics and reported separately. Repeated variants of one illustration cannot establish photographic performance.
+
+YOLOX always receives a 640 by 640 tensor. On the development drawings, changing the score threshold to 0.25 or NMS to 0.45 individually did not improve on 1 of 13 person matches. Reducing the content to 384, 320 and 256 pixels gave 1, 2 and 4 matches respectively. YuNet keeps its original input. When there are at least two face detections and fewer person detections, a second YOLOX pass uses a 256-pixel long side with the same 114 letterbox fill. The extra pass costs one resize and inference. It shares the session and deadline. Proposals must pass the same score checks and IoU suppression. Face boxes never determine body coordinates. No fallback is attempted for a single missed body. A failed retry retains existing detections and marks person coverage incomplete.
+
 ## Native diagnostics
 
 The service sets ORT_DISABLE_TELEMETRY=1 before importing the native runtime. [ORT 1.31.1 environment handling](https://github.com/microsoft/onnxruntime/blob/v1.31.1/onnxruntime/core/platform/telemetry_environment.h#L258-L265) and [1DS initialization](https://github.com/microsoft/onnxruntime/blob/v1.31.1/onnxruntime/core/platform/telemetry_1ds.cc#L361-L370) document the process-wide opt-out. Keep this module as the first native runtime loader. The device ID warning disappeared in fresh processes. This does not verify network isolation.

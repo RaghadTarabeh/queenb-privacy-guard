@@ -1,9 +1,10 @@
 import sharp from "sharp";
+import { iou } from "./geometry.js";
 import { models, verifiedBytes } from "./modelFiles.js";
 import { side, decode } from "./peopleGeometry.js";
 
-export async function preparePeopleImage(buffer) {
-  return sharp(buffer).rotate().resize(side, side, { fit: "inside" })
+export async function preparePeopleImage(buffer, contentSide = side) {
+  return sharp(buffer).rotate().resize(contentSide, contentSide, { fit: "inside" })
     .removeAlpha().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
 }
 
@@ -43,10 +44,29 @@ async function initialize(type) {
   };
 }
 
+// Different scales can describe the same body. Keep the original region on
+// a strong match. Don't suppress a neighbour just because the boxes touch.
+export function combinePeople(primary, extra) {
+  const result = [...primary];
+  for (const f of extra) {
+    if (!result.some(p => iou(p.box, f.box) > 0.6)) result.push(f);
+  }
+  return result;
+}
+
+async function infer(session, type, image, margin, top) {
+  const output = await session(image);
+  try {
+    return decode(type, output, image.info, margin, margin ? top : 0);
+  } finally {
+    for (const tensor of Object.values(output)) tensor.dispose?.();
+  }
+}
+
 export function createPeopleDetector(load = initialize, prepare = preparePeopleImage, timeoutMs = 15000) {
   const sessions = new Map();
   let active = false;
-  async function run(buffer, { padding = 0.08, forehead = 0.10, timings } = {}) {
+  async function run(buffer, { padding = 0.08, forehead = 0.10, multiScale = true, timings } = {}) {
     const findings = [], coverage = {};
     // Never queue uploaded buffers. Overload is explicitly reported to the caller.
     if (active) return { findings, coverage: { face: "busy", person: "busy" } };
@@ -60,16 +80,20 @@ export function createPeopleDetector(load = initialize, prepare = preparePeopleI
           const start = performance.now();
           if (!sessions.has(type)) sessions.set(type, await load(type));
           const ready = performance.now();
-          const output = await sessions.get(type)(image);
-          try {
-            const margin = Number.isFinite(padding) ? Math.min(0.25, Math.max(0, padding)) : 0.08;
-            const top = Number.isFinite(forehead) ? Math.min(0.25, Math.max(0, forehead)) : 0.10;
-            findings.push(...decode(type, output, image.info, margin, margin ? top : 0));
-            coverage[type] = "ok";
-            if (timings) timings[type] = { initMs: ready-start, runMs: performance.now()-ready };
-          } finally {
-            for (const tensor of Object.values(output)) tensor.dispose?.();
+          const margin = Number.isFinite(padding) ? Math.min(0.25, Math.max(0, padding)) : 0.08;
+          const top = Number.isFinite(forehead) ? Math.min(0.25, Math.max(0, forehead)) : 0.10;
+          const session = sessions.get(type);
+          const primary = await infer(session, type, image, margin, top);
+          findings.push(...primary);
+          const faces = findings.filter(f => f.type === "face").length;
+          // A second scale is a proposal source only. Never infer a body from a face.
+          if (multiScale && type === "person" && faces >= 2 && primary.length < faces) {
+            const smaller = await prepare(buffer, 256);
+            const extra = await infer(session, type, smaller, margin, top);
+            findings.push(...combinePeople(primary, extra).slice(primary.length));
           }
+          coverage[type] = "ok";
+          if (timings) timings[type] = { initMs: ready-start, runMs: performance.now()-ready };
         } catch (err) {
           coverage[type] = err?.code === "ENOENT" ? "missing" : "failed";
         }

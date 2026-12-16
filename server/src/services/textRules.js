@@ -6,7 +6,12 @@ export function normalizeText(text) {
 }
 
 const idLabel = /(?:\bID(?:\s+Number)?|Identity Number|תעודת\s+זהות|ת\s*\.?\s*ז\.?|מספר\s+זהות|رقم\s+الهوية|بطاقة\s+الهوية)\s*[:#-]?\s*$/iu;
-const unrelated = /(?:order|product|sku|invoice|serial|price|tracking|הזמנה|מוצר|מק"ט|מחיר|الطلب|المنتج|السعر)(?:\s+(?:code|number|no\.?))?\s*[:#-]*\s*$|[$₪€]\s*$/iu;
+const unrelated = /(?:\b(?:order|product|item|sku|invoice|serial|price|tracking|receipt|reference|random|barcode|catalog)|הזמנה|מוצר|מק"ט|מחיר|الطلب|المنتج|السعر)(?:\s+(?:id|code|number|no\.?))?\s*[:#-]*\s*$|[$₪€]\s*$/iu;
+const currency = /^\s*(?:[$₪€]|(?:USD|ILS|EUR)\b|ש"ח|شيكل)/iu;
+
+// Reject generic phrases only when they make up the entire candidate.
+const schoolPhrase = /^(?:(?:go|going|back|welcome|return|walk|welcome back)\s+to|(?:i|we|they|you)\s+(?:enjoy|like|love|miss|start)|after|before|to)\s+(?:(?:high|middle|elementary)\s+)?school$|^(?:בית ספר (?:חדש|גדול|קטן)|(?:ال)?مدرسة (?:جديدة|كبيرة|صغيرة))$/iu;
+const streetPhrase = /^(?:(?:wide|narrow|busy|quiet|empty|ordinary) (?:road|street|avenue)|רחוב (?:שקט|רחב|צר)|شارع (?:مزدحم|واسع|ضيق))$/iu;
 const plateLabel = /(?:plate|רכב|لوحة)\s*[:#-]?\s*$/iu;
 const id = s => !/^(\d)\1+$/.test(s) && isValidIsraeliId(s);
 
@@ -47,8 +52,13 @@ export function findSensitiveText(text) {
     for (const match of normalized.matchAll(regex)) {
       const start = match.index;
       const end = start + match[0].length;
+      if (type === "school" && schoolPhrase.test(match[0])) continue;
+      if (type === "school" && /\b(?:I|We|They|You)\s*$/i.test(normalized.slice(0,start)) &&
+          /^(?:enjoy|like|love|miss|start)\s+school$/i.test(match[0])) continue;
+      if (type === "street_sign" && streetPhrase.test(match[0])) continue;
       if (validate) {
         const prefix = normalized.slice(Math.max(0, start - 60), start);
+        if (currency.test(normalized.slice(end)) && !idLabel.test(prefix)) continue;
         if (unrelated.test(prefix) || /\d[ -]$/.test(prefix) || /^[ -]\d/.test(normalized.slice(end, end + 2))) continue;
         if (!validate(match[0], match[0].replace(/\D/g, ""), prefix)) continue;
       }

@@ -5,8 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import sharp from "sharp";
+import { iou } from "./geometry.js";
 import { createWorker, OEM } from "tesseract.js";
-import { findSensitiveText, maskText } from "./textRules.js";
+import { findSensitiveText, maskText, normalizeText } from "./textRules.js";
 
 const require = createRequire(import.meta.url);
 const LANGUAGES = ["eng", "heb", "ara"];
@@ -66,6 +67,8 @@ export async function ocrAnalyze(buffer) {
     .grayscale().png().toBuffer({ resolveWithObject: true });
 
   const findings = [];
+  // Scan-scoped evidence only. Never attach recognized strings to API objects.
+  const evidence = new WeakMap();
   for (const pass of Object.keys(PASSES)) {
     const worker = await getWorker(pass);
     const { data } = await worker.recognize(image, {}, { blocks: true });
@@ -74,7 +77,7 @@ export async function ocrAnalyze(buffer) {
     const before = findings.length;
     for (const block of data.blocks || []) {
       for (const paragraph of block.paragraphs || []) {
-        findings.push(...locateLines(paragraph.lines || [], info));
+        findings.push(...locateLines(paragraph.lines || [], info, evidence));
       }
     }
     if (pass === "signs" && side <= 480 && before === findings.length &&
@@ -85,12 +88,12 @@ export async function ocrAnalyze(buffer) {
       const second = await worker.recognize(retry.data, {}, { blocks: true });
       for (const block of second.data.blocks || []) {
         for (const paragraph of block.paragraphs || []) {
-          findings.push(...locateLines(paragraph.lines || [], retry.info));
+          findings.push(...locateLines(paragraph.lines || [], retry.info, evidence));
         }
       }
     }
   }
-  return removeDuplicates(findings);
+  return removeDuplicates(findings, evidence);
 }
 
 // Index the actual tokens in reading order. Coordinates can decrease in RTL.
@@ -137,13 +140,17 @@ function adjacent(first, second) {
   return b.y0 >= a.y1 - h * 0.2 && b.y0 - a.y1 <= h && Math.abs(delta) <= h * 1.5;
 }
 
-export function locateLines(lines, size) {
+export function locateLines(lines, size, evidence = new WeakMap()) {
   const indexed = lines.map(indexLine);
   const found = [];
   function add(line, type, start, end) {
     const words = line.words.filter(w => w.start < end && w.end > start);
     const box = normalizedBox(words, size);
-    if (box) found.push({ type, text: maskText(type), box, confidence: line.confidence / 100 });
+    if (!box) return;
+    const finding = { type, text: maskText(type), box, confidence: line.confidence / 100 };
+    const value = normalizeText(line.text.slice(start,end)).toLowerCase();
+    evidence.set(finding, NUMERIC_TYPES.has(type) ? value.replace(/\D/g,"") : value.replace(/\s+/g," "));
+    found.push(finding);
   }
   indexed.forEach((line, i) => {
     if (!line) return;
@@ -166,29 +173,21 @@ export function locateLines(lines, size) {
       add(next, "address", 0, end - split - 1);
     }
   });
-  return removeDuplicates(found);
+  return removeDuplicates(found, evidence);
 }
 
-// Both passes often find the same thing. Keep one: same type + boxes overlap.
+// Mutual overlap avoids dropping a larger region containing a smaller match.
 const NUMERIC_TYPES = new Set(["id_number", "license_plate", "phone", "credit_card"]);
-function removeDuplicates(findings) {
+function removeDuplicates(findings, evidence) {
   const sorted = [...findings].sort((a, b) => b.confidence - a.confidence);
   const kept = [];
   for (const f of sorted) {
     const duplicate = kept.some((k) => {
-      if (k.type === f.type) return overlap(k.box, f.box) > 0.3;
-      return NUMERIC_TYPES.has(k.type) && NUMERIC_TYPES.has(f.type) && overlap(k.box, f.box) > 0.8;
+      if (evidence.get(k) !== evidence.get(f)) return false;
+      if (k.type === f.type) return iou(k.box, f.box) >= 0.65;
+      return NUMERIC_TYPES.has(k.type) && NUMERIC_TYPES.has(f.type) && iou(k.box, f.box) > 0.85;
     });
     if (!duplicate) kept.push(f);
   }
   return kept.sort((a, b) => a.box.y - b.box.y); // top of the photo first
-}
-
-// How much two boxes overlap: 0 = not at all, 1 = the same box
-function overlap(a, b) {
-  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-  if (w <= 0 || h <= 0) return 0;
-  const shared = w * h;
-  return shared / Math.min(a.width * a.height, b.width * b.height);
 }

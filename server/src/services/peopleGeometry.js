@@ -40,7 +40,11 @@ export function decode(type, outputs, size, padding = 0.08, forehead = 0) {
       const confidence = face ? Math.sqrt(p*q) : p*q;
       if (confidence < (face ? 0.65 : 0.4)) continue;
       // OpenCV Zoo assigns each anchor to its highest-scoring class before NMS.
-      if (!face && boxes.subarray(j+6,j+85).some(score => score > p)) continue;
+      if (!face) {
+        const others = boxes.subarray(j+6,j+85);
+        if (others.some(score => score < 0 || score > 1)) throw Error("Invalid class probability");
+        if (others.some(score => score > p)) continue;
+      }
       const cx = (i%cells + boxes[j])*stride;
       const cy = (Math.floor(i/cells) + boxes[j+1])*stride;
       const w = Math.exp(boxes[j+2])*stride, h = Math.exp(boxes[j+3])*stride;
