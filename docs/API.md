@@ -65,9 +65,11 @@ Send one image, get back the privacy report.
 - `source`: `"metadata"` (hidden data in the file) or `"image"` (seen in the picture by AI).
 - `box`: only for `source: "image"`. **Relative** to the image size (0 to 1), so it works at any display size.
   To get pixels: `x * imageWidth`, `y * imageHeight`, etc.
-- `type` values: `gps`, `device`, `id_card`, `phone`, `address`, `license_plate`, `school`, `screen`, `face`, `other`.
+- Supported categories are `gps`, `device`, `id_card`, `phone`, `id_number`, `credit_card`, `email`, `social_handle`, `boarding_pass`, `qr_code`, `barcode`, `passport`, `document`, `house_number`, `street_sign`, `package_label`, `landmark`, `address`, `license_plate`, `school`, `screen`, `face`, `person` and `other`.
 - `demo: true`: fake result from the mock AI (while `AI_PROVIDER=mock`).
-- `scanId`: only when a database is connected.
+- `scanId` appears only after a successful save. The active scan report remains available if storage fails. A timeout leaves the write outcome unknown.
+
+When connected, the server writes an anonymous summary to the existing Scan model. Only `riskLevel` and distinct allowlisted `findingTypes` are supplied to Mongoose. Empty scans use an empty list. The model supplies its own ID, timestamps and version. Coordinates, metadata values, images and finding contents stay out of the write. Repeated regions stay separate in the active report. A category such as `gps` records only the presence of that type.
 
 **Errors** (always the same shape)
 ```json
@@ -82,7 +84,9 @@ Send one image, get back the privacy report.
 ---
 
 ## `GET /api/scans`
-Last 20 scans (results only, never images). Returns `[]` when no database is connected.
+Returns up to 20 newest summaries belonging to the authenticated owner. Returns `[]` without a trusted server-side owner or when storage is unavailable. This branch has no authentication middleware, so anonymous requests return `[]`. Anonymous summaries are never listed. User-linked history, opt-in and retention are separate integration work.
+
+History omits records with invalid risk levels or missing category arrays and returns only distinct approved categories, including for older records. Reading history does not modify stored records.
 
 ```json
 [

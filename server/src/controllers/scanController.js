@@ -3,6 +3,8 @@ import { analyzeImage } from "../services/aiService.js";
 import { buildReport } from "../services/riskService.js";
 import Scan from "../models/Scan.js";
 import { isDBConnected } from "../config/db.js";
+import { historySummary, saveSummary } from "../services/scanStorage.js";
+import { isObjectIdOrHexString } from "mongoose";
 
 export async function createScan(req, res, next) {
   try {
@@ -25,14 +27,9 @@ export async function createScan(req, res, next) {
     // 3. Combine everything into one report with a risk level
     const report = buildReport({ metadata, aiFindings });
 
-    // 4. Save the results (NOT the image) if a database is connected
-    if (isDBConnected()) {
-      const saved = await Scan.create({
-        riskLevel: report.riskLevel,
-        findingTypes: report.findings.map((f) => f.type),
-      });
-      report.scanId = saved._id;
-    }
+    // 4. Optional anonymous category summary. No request data or owner supplied by the client.
+    const scanId = await saveSummary(report, Scan, isDBConnected);
+    if (scanId) report.scanId = scanId;
 
     res.json(report);
   } catch (err) {
@@ -43,12 +40,16 @@ export async function createScan(req, res, next) {
   }
 }
 
-export async function getScanHistory(req, res, next) {
+export async function getScanHistory(req, res) {
   try {
-    if (!isDBConnected()) return res.json([]);
-    const scans = await Scan.find().sort({ createdAt: -1 }).limit(20);
-    res.json(scans);
-  } catch (err) {
-    next(err);
+    // No authentication middleware is installed yet. Never list anonymous scans
+    // or accept an owner from query parameters, headers or the request body.
+    const owner = req.user?._id;
+    if (!isObjectIdOrHexString(owner) || !isDBConnected()) return res.json([]);
+    const scans = await Scan.find({ user: owner })
+      .select("_id riskLevel findingTypes createdAt").sort({ createdAt: -1 }).limit(20);
+    res.json(scans.map(historySummary).filter(Boolean));
+  } catch {
+    res.json([]);
   }
 }
