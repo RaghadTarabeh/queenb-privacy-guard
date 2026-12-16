@@ -1,9 +1,13 @@
+
 import { useEffect, useState } from "react";
 import ImageUploader from "./components/ImageUploader.jsx";
 import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
 import { BLUR_LEVELS } from "./utils/blur.js";
+import Advisor from "./components/Advisor.jsx";
+import { LanguageProvider } from "./context/LanguageContext.jsx";
+import LanguageSelector from "./components/LanguageSelector.jsx";
 
 function createDetectedAreas(findings) {
   return findings
@@ -25,17 +29,21 @@ export default function App() {
   const [areas, setAreas] = useState([]);
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
-  const [allowExternalAI, setAllowExternalAI] = useState(false); // off until the user ticks it
+  const [allowExternalAI, setAllowExternalAI] = useState(false);
 
-  // Ask the server once whether the online AI check is offered
+  // Ask the server whether the online AI check is available
   useEffect(() => {
-    getServerInfo().then((info) => setVisionAvailable(info.visionAvailable));
+    getServerInfo().then((info) =>
+      setVisionAvailable(info.visionAvailable)
+    );
   }, []);
 
   async function handleSelect(file) {
     const consent = visionAvailable && allowExternalAI;
     setAllowExternalAI(false);
+
     if (imageUrl) URL.revokeObjectURL(imageUrl);
+
     setImageUrl(URL.createObjectURL(file));
     setReport(null);
     setAreas([]);
@@ -44,16 +52,27 @@ export default function App() {
     setLoading(true);
 
     try {
-      const nextReport = await scanImage(file, { allowExternalAI: consent });
-      if (!Array.isArray(nextReport?.findings) ||
-          nextReport.findings.some(f => !f || typeof f !== "object" || Array.isArray(f))) {
+      const nextReport = await scanImage(file, {
+        allowExternalAI: consent,
+      });
+
+      if (
+        !Array.isArray(nextReport?.findings) ||
+        nextReport.findings.some(
+          (f) => !f || typeof f !== "object" || Array.isArray(f)
+        )
+      ) {
         throw new Error("Invalid report");
       }
+
       setReport(nextReport);
       setAreas(createDetectedAreas(nextReport.findings));
     } catch (err) {
-      setError(err instanceof ScanError ? err.message
-        : "We couldn't check this photo. Choose it again to retry.");
+      setError(
+        err instanceof ScanError
+          ? err.message
+          : "We couldn't check this photo. Choose it again to retry."
+      );
     } finally {
       setLoading(false);
     }
@@ -77,34 +96,43 @@ export default function App() {
   }
 
   return (
-    <main className={report ? "app has-results" : "app"}>
-      <header>
-        <h1>👑 QueenB Privacy Guard</h1>
-        <p>Check your photo before you post it</p>
-      </header>
+    <LanguageProvider>
+      <main className={report ? "app has-results" : "app"}>
+        <header>
+          <LanguageSelector />
+          <h1>👑 QueenB Privacy Guard</h1>
+          <p>Check your photo before you post it</p>
+        </header>
 
-      <ImageUploader
-        onSelect={handleSelect}
-        disabled={loading}
-        visionAvailable={visionAvailable}
-        allowExternalAI={allowExternalAI}
-        onAllowExternalAIChange={setAllowExternalAI}
-      />
+        <ImageUploader
+          onSelect={handleSelect}
+          disabled={loading}
+          visionAvailable={visionAvailable}
+          allowExternalAI={allowExternalAI}
+          onAllowExternalAIChange={setAllowExternalAI}
+        />
 
-      <RiskReport report={report} loading={loading} />
-      {error && <ScanStatus error={error} />}
-      {report && (
-        <div className="scan-photo">
-          <ImagePreview
-            imageUrl={imageUrl}
-            areas={areas}
-            onAreasChange={updateAreas}
-            onUndo={undo}
-            onClearAll={clearAll}
-            canUndo={history.length > 0}
-          />
-        </div>
-      )}
-    </main>
+        <RiskReport report={report} loading={loading} />
+
+        {error && <ScanStatus error={error} />}
+
+        {report && (
+          <>
+            <div className="scan-photo">
+              <ImagePreview
+                imageUrl={imageUrl}
+                areas={areas}
+                onAreasChange={updateAreas}
+                onUndo={undo}
+                onClearAll={clearAll}
+                canUndo={history.length > 0}
+              />
+            </div>
+
+            <Advisor findings={report.findings} />
+          </>
+        )}
+      </main>
+    </LanguageProvider>
   );
 }

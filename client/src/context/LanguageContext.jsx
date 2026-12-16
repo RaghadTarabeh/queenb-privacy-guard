@@ -1,0 +1,31 @@
+import { createContext, useContext, useState, useEffect } from "react";
+
+const LanguageContext = createContext(null);
+
+export function LanguageProvider({ children }) {
+  const [language, setLanguage] = useState(() => {
+    const saved = localStorage.getItem("language");
+    return ["en", "he", "ar"].includes(saved) ? saved : "en";
+  });
+
+  const direction = language === "en" ? "ltr" : "rtl";
+
+  useEffect(() => {
+    localStorage.setItem("language", language);
+
+    document.documentElement.lang = language;
+    document.documentElement.dir = direction;
+  }, [language, direction]);
+
+  return (
+    <LanguageContext.Provider
+      value={{ language, setLanguage, direction }}
+    >
+      {children}
+    </LanguageContext.Provider>
+  );
+}
+
+export function useLanguage() {
+  return useContext(LanguageContext);
+}
