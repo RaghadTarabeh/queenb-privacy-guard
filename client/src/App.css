@@ -25,7 +25,6 @@ body {
 .app {
   width: 100%;
   max-width: 480px;
-  min-width: 360px; /* popup width when used as an extension */
   margin: 0 auto;
   padding: 16px;
 }
@@ -50,25 +49,6 @@ header p { margin: 4px 0 14px; color: var(--muted); }
 .uploader.disabled { opacity: 0.5; cursor: default; }
 .uploader-icon { font-size: 26px; }
 .uploader small { color: var(--muted); }
-
-.status { margin: 12px 0; color: var(--muted); }
-.status.error { color: var(--high); }
-
-/* Report */
-.report { margin-top: 14px; padding: 12px; border-radius: 12px; background: #fff; border-inline-start: 5px solid var(--safe); }
-.report-low { border-color: var(--low); }
-.report-medium { border-color: var(--medium); }
-.report-high { border-color: var(--high); }
-.report h2 { margin: 0 0 8px; font-size: 17px; }
-.report ul { list-style: none; margin: 0; padding: 0; }
-
-.finding { padding: 8px 0; border-top: 1px solid #eee; font-size: 14px; }
-.finding p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-.finding-high strong { color: var(--high); }
-.finding-medium strong { color: var(--medium); }
-.finding-low strong { color: var(--low); }
-.found-text { color: var(--muted); }
-.demo-tag { margin-inline-start: 6px; padding: 1px 6px; border-radius: 6px; background: #eee; font-size: 11px; }
 
 /* Preview + boxes */
 .preview { margin-top: 14px; }
