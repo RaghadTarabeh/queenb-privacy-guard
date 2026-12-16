@@ -1,3 +1,4 @@
+/* App.css */
 :root {
   --purple: #8e44ad;
   --purple-light: #f5eefa;
@@ -7,6 +8,9 @@
   --medium: #d68910;
   --low: #2e86c1;
   --safe: #1e8449;
+  --popover-border: #c39bd3;
+  --popover-shadow: rgba(45, 27, 54, 0.22);
+  --focus: #6c3483;
 }
 
 * { box-sizing: border-box; }
@@ -74,15 +78,12 @@ header p { margin: 4px 0 14px; color: var(--muted); }
 .box {
   position: absolute;
   padding: 0;
-  border: 2px solid;
+  border: 2px dashed var(--purple);
   border-radius: 4px;
   background: transparent;
   cursor: pointer;
 }
-.box-high { border-color: var(--high); }
-.box-medium { border-color: var(--medium); }
-.box-low { border-color: var(--low); }
-.box.is-blurred { border-style: dashed; }
+.box:focus-visible { z-index: 2; outline: 3px solid var(--focus); outline-offset: 2px; }
 
 .hint { font-size: 12px; color: var(--muted); }
 
