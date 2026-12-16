@@ -2,7 +2,7 @@ import { memo } from "react";
 import styles from "./RiskReport.module.css";
 
 const levels = new Map([
-  ["high", "High"], ["medium", "Medium"], ["low", "Low"], ["safe", "No risks detected"],
+  ["high", "High"], ["medium", "Medium"], ["low", "Low"],
 ]);
 
 // Never interpolate OCR, barcode content, coordinates or model output into the UI.
@@ -52,18 +52,18 @@ function Icon({ name }) {
 }
 
 function RiskBadge({ level, overall = false }) {
-  const known = levels.has(level) && (overall || level !== "safe");
+  const known = levels.has(level);
   const label = known ? levels.get(level) : "Unrated";
-  const icon = !known || level === "low" ? "info" : level === "safe" ? "check" : "alert";
+  const icon = !known || level === "low" ? "info" : "alert";
   return <span className={styles.badge} data-level={known ? level : undefined}>
-    <Icon name={icon} />{label}{overall && known && level !== "safe" && " risk"}
+    <Icon name={icon} />{label}{overall && known && " risk"}
   </span>;
 }
 
 export function ScanStatus({ loading, error }) {
   if (error) return <p className={styles.failure} role="alert">{error}</p>;
   if (!loading) return null;
-  return <div role="status" className={styles.loading}>
+  return <div className={styles.loading}>
     <span aria-hidden="true" className={styles.spinner} />
     <div><strong>Checking your photo…</strong><p>Looking for sensitive information.</p></div>
   </div>;
@@ -78,19 +78,40 @@ function rank(f) {
   return index < 0 ? priority.length : index;
 }
 
-function FindingCard({ finding }) {
-  const { type, label, severity, tip, demo, source } = finding;
-  const advice = typeof tip === "string" ? tip.replace(coverageNotice, "").trim() : "";
+function adviceFor(finding) {
+  return typeof finding.tip === "string" ? finding.tip.replace(coverageNotice, "").trim() : "";
+}
+
+// Only group faces with matching presentation. The API omits repeated advice.
+function groupFaces(rows) {
+  const groups = [];
+  for (const row of rows) {
+    const f = row.finding;
+    const advice = adviceFor(f);
+    const match = f.type === "face" && groups.find(g =>
+      g.finding.type === f.type && g.finding.label === f.label &&
+      g.finding.severity === f.severity && g.finding.source === f.source &&
+      g.finding.demo === f.demo && (!advice || g.advice === advice));
+    if (match) match.quantity++;
+    else groups.push({ ...row, quantity: 1, advice });
+  }
+  return groups;
+}
+
+function FindingCard({ finding, quantity, advice }) {
+  const { type, label, severity, demo, source } = finding;
   const preview = previews.get(type);
   return <li className={styles.row}>
     <span className={styles.icon}><Icon name={iconFor(type)} /></span>
     <div className={styles.details}>
       <div className={styles.line}>
-        <h3><bdi>{typeof label === "string" && label.trim() || "Potentially sensitive information"}</bdi></h3>
+        <h3><bdi>{typeof label === "string" && label.trim() || "Potentially sensitive information"}</bdi>
+          {quantity > 1 && <bdi className={styles.quantity}> × {quantity}</bdi>}
+        </h3>
         <RiskBadge level={severity} />
       </div>
       {(preview || demo || source === "metadata") && <p className={styles.preview}>
-        {demo && <strong>Demo · </strong>}
+        {demo && <strong>Demo{(source === "metadata" || preview) && " · "}</strong>}
         {source === "metadata" && "File metadata"}
         {source === "metadata" && preview && " · "}
         {preview && <bdi dir="ltr">{preview}</bdi>}
@@ -100,8 +121,8 @@ function FindingCard({ finding }) {
   </li>;
 }
 
-export default memo(function RiskReport({ report }) {
-  const { findings, riskLevel, metadata } = report;
+export default memo(function RiskReport({ report, loading = false }) {
+  const { findings = [], riskLevel, metadata } = report ?? {};
   const coverage = metadata?.peopleDetection;
   const incomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
     findings.some(f => isWarning(f) || (typeof f.tip === "string" && f.tip.includes(coverageNotice)));
@@ -112,19 +133,25 @@ export default memo(function RiskReport({ report }) {
     .sort((a, b) => rank(a.finding) - rank(b.finding));
   const count = rows.length;
   const showSafe = !incomplete && !demo && !count && riskLevel === "safe";
-  return <section className={styles.report} aria-label="Privacy scan results">
-    <div className={styles.summary} role="status" aria-atomic="true">
-      <div className={styles.line}>
-        <h2><Icon name="scan" />Privacy scan results</h2>
-        {(riskLevel !== "safe" || showSafe) && <RiskBadge level={riskLevel} overall />}
-      </div>
-      {count > 0 && <p><bdi>{count}{count === 1 ? " finding to review" : " findings to review"}</bdi></p>}
-      {!count && !showSafe && !incomplete && <p>No findings to show.</p>}
-      {demo && <p className={styles.notice}>Demo results include examples that may not match your photo.</p>}
-      {incomplete && <p className={styles.notice}>Incomplete scan. Some face or person checks were unavailable. Review your photo carefully before sharing.</p>}
-      {!count && !incomplete && <p>Automated checks can miss details. Review your photo before sharing.</p>}
+  // A standalone coverage warning is scored low by the server, even with zero detections.
+  const warningOnly = incomplete && !count && riskLevel === "low" && findings.some(isWarning);
+  return <div className={report ? styles.report : undefined}>
+    <div role="status" aria-atomic="true">
+      <ScanStatus loading={loading} />
+      {report && <div className={styles.summary} data-partial={incomplete} data-empty={!count}>
+        <div className={styles.line}>
+          <h2><Icon name={incomplete ? "alert" : "scan"} />{incomplete ? "Scan incomplete" : "Privacy scan results"}</h2>
+          {riskLevel !== "safe" && !warningOnly && <RiskBadge level={riskLevel} overall />}
+        </div>
+        {incomplete && <p className={styles.warning}>We couldn’t finish checking for faces or people. Check who’s visible before you share.</p>}
+        {showSafe && <p className={styles.clear}><Icon name="check" />No sensitive information detected.</p>}
+        {count > 0 && <p><bdi>{count}{count === 1 ? " finding to review" : " findings to review"}</bdi></p>}
+        {!count && !showSafe && !incomplete && <p>No findings to show.</p>}
+        {demo && <p className={styles.notice}>Demo results include examples that may not match your photo.</p>}
+        {!count && !incomplete && <p>Automated checks can miss details. Review your photo before sharing.</p>}
+      </div>}
     </div>
-    {count > 0 && <ul>{rows.map(({ finding, index }) =>
-      <FindingCard key={index} finding={finding} />)}</ul>}
-  </section>;
+    {count > 0 && <ul>{groupFaces(rows).map(({ index, ...group }) =>
+      <FindingCard key={index} {...group} />)}</ul>}
+  </div>;
 });

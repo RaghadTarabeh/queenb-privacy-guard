@@ -6,7 +6,8 @@
   border-radius: 16px;
   overflow-wrap: anywhere;
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.55;
+  min-inline-size: 0;
 }
 
 .summary {
@@ -15,11 +16,20 @@
   border-radius: 16px;
 }
 
-.summary:not(:last-child) { border-end-start-radius: 0; border-end-end-radius: 0; }
+.summary[data-empty="false"] { border-end-start-radius: 0; border-end-end-radius: 0; }
+.summary[data-partial="true"] {
+  background: #fff3d9;
+  color: #713906;
+  border-inline-start: 4px solid #ac560a;
+}
+.summary[data-partial="true"] h2 svg, .summary .warning { color: #713906; }
+.summary .clear { display: flex; gap: 6px; align-items: center; color: #14603c; font-weight: 650; }
+.clear svg { flex: none; }
+.quantity { color: #71358b; white-space: nowrap; }
 .line, .loading { display: flex; align-items: center; gap: 8px; }
 .line { flex-wrap: wrap; justify-content: space-between; }
 .line h2, .line h3 { margin: 0; font-size: 15px; line-height: 1.35; }
-.line h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; }
+.line h2 { display: flex; align-items: center; gap: 8px; font-size: 18px; }
 .line h2 svg { color: #773799; flex-shrink: 0; }
 .line h3 { flex: 1 1 120px; min-inline-size: 0; }
 .report p, .loading p { margin: 5px 0 0; color: var(--muted, #614e70); }
@@ -27,7 +37,7 @@
 .report .notice { margin-block-start: 10px; background: #fff4db; color: #754100; border-radius: 8px; }
 .failure { color: #972c2c; border-color: #efcbcb; }
 .report ul { padding: 0 16px; list-style: none; margin: 0; }
-.row { display: flex; gap: 10px; padding-block: 14px; border-block-start: 1px solid #eee7f3; }
+.row { display: flex; gap: 12px; padding-block: 16px; border-block-start: 1px solid #e8dfef; }
 .details { min-inline-size: 0; flex: 1; }
 .icon {
   display: grid;
@@ -38,7 +48,7 @@
   color: #743593;
   border-radius: 10px;
 }
-.details .preview { color: #66347e; font-size: 13px; font-weight: 500; }
+.details .preview { color: #66347e; font-size: 14px; font-weight: 500; }
 .badge {
   display: inline-flex;
   align-items: center;
@@ -54,7 +64,13 @@
 .badge[data-level="high"] { color: #a32130; background: #ffe8eb; }
 .badge[data-level="medium"] { color: #854507; background: #fff0d0; }
 .badge[data-level="low"] { color: #165587; background: #e1f1ff; }
-.badge[data-level="safe"] { color: #14603c; background: #def5e9; }
+@media (min-width: 1000px) {
+  .report { font-size: 15px; }
+  .report ul { padding-inline: 20px; }
+  .summary { padding: 20px; }
+  .line h3 { font-size: 16px; }
+  .badge { font-size: 13px; }
+}
 .loading { gap: 14px; padding: 16px; }
 .spinner {
   flex: 0 0 24px;

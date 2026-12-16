@@ -63,7 +63,7 @@ export default function App() {
   }
 
   return (
-    <main className="app">
+    <main className={report ? "app has-results" : "app"}>
       <header>
         <h1>👑 QueenB Privacy Guard</h1>
         <p>Check your photo before you post it</p>
@@ -71,11 +71,10 @@ export default function App() {
 
       <ImageUploader onSelect={handleSelect} disabled={loading} />
 
-      <ScanStatus loading={loading} error={error} />
-
+      <RiskReport report={report} loading={loading} />
+      {error && <ScanStatus error={error} />}
       {report && (
-        <>
-          <RiskReport report={report} />
+        <div className="scan-photo">
           <ImagePreview
             imageUrl={imageUrl}
             areas={areas}
@@ -83,7 +82,7 @@ export default function App() {
             onUndo={undo}
             canUndo={history.length > 0}
           />
-        </>
+        </div>
       )}
     </main>
   );
