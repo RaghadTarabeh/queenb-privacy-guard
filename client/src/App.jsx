@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import ImageUploader from "./components/ImageUploader.jsx";
 import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
-import { scanImage } from "./api/scanApi.js";
+import { getServerInfo, scanImage } from "./api/scanApi.js";
 import { BLUR_LEVELS } from "./utils/blur.js";
 
 function createDetectedAreas(findings) {
@@ -24,6 +24,13 @@ export default function App() {
   const [error, setError] = useState("");
   const [areas, setAreas] = useState([]);
   const [history, setHistory] = useState([]);
+  const [visionAvailable, setVisionAvailable] = useState(false);
+  const [allowExternalAI, setAllowExternalAI] = useState(false); // off until the user ticks it
+
+  // Ask the server once whether the online AI check is offered
+  useEffect(() => {
+    getServerInfo().then((info) => setVisionAvailable(info.visionAvailable));
+  }, []);
 
   async function handleSelect(file) {
     if (imageUrl) URL.revokeObjectURL(imageUrl);
@@ -35,7 +42,7 @@ export default function App() {
     setLoading(true);
 
     try {
-      const nextReport = await scanImage(file);
+      const nextReport = await scanImage(file, { allowExternalAI: visionAvailable && allowExternalAI });
       if (!Array.isArray(nextReport?.findings) ||
           nextReport.findings.some(f => !f || typeof f !== "object" || Array.isArray(f))) {
         throw new Error("Invalid report");
@@ -69,7 +76,13 @@ export default function App() {
         <p>Check your photo before you post it</p>
       </header>
 
-      <ImageUploader onSelect={handleSelect} disabled={loading} />
+      <ImageUploader
+        onSelect={handleSelect}
+        disabled={loading}
+        visionAvailable={visionAvailable}
+        allowExternalAI={allowExternalAI}
+        onAllowExternalAIChange={setAllowExternalAI}
+      />
 
       <RiskReport report={report} loading={loading} />
       {error && <ScanStatus error={error} />}
