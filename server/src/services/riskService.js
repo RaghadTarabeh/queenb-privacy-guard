@@ -29,7 +29,9 @@ const RULES = {
   device:        { severity: "low",    label: "Phone model saved in the photo",    tip: "Not dangerous alone, but it is removed in the safe copy." },
   other:         { severity: "low",    label: "Something that may be personal",    tip: "Take a second look at this area." },
 };
-
+export function getAllowedFindingTypes() {
+  return Object.keys(RULES);
+}
 const SCORE = { high: 3, medium: 2, low: 1 };
 
 export function buildReport({ metadata, aiFindings }) {
