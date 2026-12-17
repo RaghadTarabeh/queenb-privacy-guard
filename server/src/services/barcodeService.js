@@ -3,20 +3,9 @@
 // Anyone can scan it from a posted photo and use it to change or cancel the flight.
 // Everything runs on OUR server: the photo is never sent to another company.
 
-import fs from "node:fs";
-import { createRequire } from "node:module";
 import sharp from "sharp";
-import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
+import { readBarcodes } from "./barcodeReader.js";
 import { findSensitiveText, maskText } from "./textRules.js";
-
-const require = createRequire(import.meta.url);
-
-// Load the barcode reader from node_modules (not from the internet)
-prepareZXingModule({
-  overrides: {
-    wasmBinary: fs.readFileSync(require.resolve("zxing-wasm/reader/zxing_reader.wasm")),
-  },
-});
 
 const MAX_SIDE = 2400;
 const ANGLES = [0, 15, -15, 30, -30];
@@ -30,18 +19,34 @@ const READER_OPTIONS = {
 
 export async function barcodeAnalyze(buffer) {
   // Same preparation as OCR: turn the photo the right way, shrink if huge
-  const { data: image, info } = await sharp(buffer)
+  const input = sharp(buffer);
+  const { hasAlpha } = await input.metadata();
+  const prepared = input
     .rotate()
-    .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
-    .png()
+    .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true });
+  // Keep PNG decoding semantics for alpha. Reuse opaque RGB pixels for all angles.
+  const { data: image, info } = await (hasAlpha ? prepared.png({ compressionLevel: 1 }) : prepared.raw())
     .toBuffer({ resolveWithObject: true });
 
   // Barcodes in real photos are often tilted, and the reader only handles straight ones
   // (or turned exactly 90°). So we also try the photo turned a little each way.
   const results = [];
   for (const angle of ANGLES) {
-    const turned = angle === 0 ? image : await sharp(image).rotate(angle, { background: "#fff" }).png().toBuffer();
-    const found = await readBarcodes(new Uint8Array(turned), READER_OPTIONS);
+    let found;
+    if (hasAlpha) {
+      const turned = angle === 0 ? image : await sharp(image).rotate(angle, { background: "#fff" })
+        .png({ compressionLevel: 1 }).toBuffer();
+      found = await readBarcodes(new Uint8Array(turned), READER_OPTIONS);
+    } else {
+      const frame = sharp(image, { raw: info });
+      if (angle) frame.rotate(angle, { background: "#fff" });
+      const { data, info: { width, height } } = await frame.ensureAlpha().raw()
+        .toBuffer({ resolveWithObject: true });
+      // Transfer only the disposable rotation, never the shared RGB source.
+      // Sharp owns a non-transferable native buffer on Windows.
+      const pixels = new Uint8ClampedArray(data);
+      found = await readBarcodes({ data: pixels, width, height }, READER_OPTIONS);
+    }
     for (const r of found) {
       if (!r.isValid || results.some((x) => x.text === r.text && x.format === r.format)) continue; // already found at another angle
       r.position = turnBack(r.position, angle, info);

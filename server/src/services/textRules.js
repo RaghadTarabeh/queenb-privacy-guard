@@ -1,105 +1,89 @@
-// Finds sensitive information inside text (the text comes from OCR).
-// Each rule has:
-//   type      -> what we found (must match a type in riskService.js)
-//   regex     -> what it looks like
-//   validate  -> (optional) extra check, to avoid false alarms
+// One input code unit per output code unit, so offsets still index OCR words.
+export function normalizeText(text) {
+  return text.replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) & 15))
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/[‐‑–−]/g, "-");
+}
+
+const idLabel = /(?:\bID(?:\s+Number)?|Identity Number|תעודת\s+זהות|ת\s*\.?\s*ז\.?|מספר\s+זהות|رقم\s+الهوية|بطاقة\s+الهوية)\s*[:#-]?\s*$/iu;
+const unrelated = /(?:\b(?:order|product|item|sku|invoice|serial|price|tracking|receipt|reference|random|barcode|catalog)|הזמנה|מוצר|מק"ט|מחיר|الطلب|المنتج|السعر)(?:\s+(?:id|code|number|no\.?))?\s*[:#-]*\s*$|[$₪€]\s*$/iu;
+export const unrelatedNumberPrefix = prefix => unrelated.test(prefix);
+const currency = /^\s*(?:[$₪€]|(?:USD|ILS|EUR)\b|ש"ח|شيكل)/iu;
+
+// Reject generic phrases only when they make up the entire candidate.
+const schoolPhrase = /^(?:(?:go|going|back|welcome|return|walk|welcome back)\s+to|(?:i|we|they|you)\s+(?:enjoy|like|love|miss|start)|after|before|to)\s+(?:(?:high|middle|elementary)\s+)?school$|^(?:בית ספר (?:חדש|גדול|קטן)|(?:ال)?مدرسة (?:جديدة|كبيرة|صغيرة))$/iu;
+const streetPhrase = /^(?:(?:wide|narrow|busy|quiet|empty|ordinary) (?:road|street|avenue)|רחוב (?:שקט|רחב|צר)|شارع (?:مزدحم|واسع|ضيق))$/iu;
+const plateLabel = /(?:plate|רכב|لوحة)\s*[:#-]?\s*$/iu;
+const id = s => !/^(\d)\1+$/.test(s) && isValidIsraeliId(s);
 
 const RULES = [
-  // Israeli mobile: 054-1234567 / 0541234567 / 054 123 4567 / +972-54-1234567
-  {
-    type: "phone",
-    regex: /(?:\+972[-\s]?|\b0)5\d[-\s]?\d{3}[-\s]?\d{4}\b/g,
-  },
-  // Israeli landline: 02-1234567 / 04-1234567 / 08-1234567 ...
-  {
-    type: "phone",
-    regex: /\b0[2-489][-\s]?\d{7}\b/g,
-  },
-  // Email: noa@gmail.com
-  {
-    type: "email",
-    regex: /\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g,
-  },
-  // Israeli ID number: 9 digits, and the last digit must be correct (check digit)
-  {
-    type: "id_number",
-    regex: /\b\d{9}\b/g,
-    validate: isValidIsraeliId,
-  },
-  // Credit card: 13-19 digits, may have spaces or dashes, must pass the Luhn check
-  {
-    type: "credit_card",
-    regex: /\b(?:\d[-\s]?){12,18}\d\b/g,
-    validate: (text) => isValidLuhn(text.replace(/\D/g, "")),
-  },
-  // License plate: 12-345-67 (old, 7 digits) or 123-45-678 (new, 8 digits)
-  {
-    type: "license_plate",
-    regex: /\b(?:\d{2}[-\s]\d{3}[-\s]\d{2}|\d{3}[-\s]\d{2}[-\s]\d{3})\b/g,
-  },
-  // Street address in Hebrew / Arabic / English + a house number
-  //   רחוב הרצל 15 / רח' הרצל 15 / شارع الجليل 4 / 15 Herzl Street
-  {
-    type: "address",
-    regex: /(?:רחוב|רח['׳]|שדרות|שד['׳]|شارع|حي)\s+[^\d\n,]{2,25}?\s*\d{1,4}|\b\d{1,4}\s+[A-Za-z]+(?:\s[A-Za-z]+)?\s+(?:Street|St\.?|Road|Rd\.?|Avenue|Ave\.?)\b/gi,
-  },
-  // School name in English: the name comes BEFORE the word ("Ort High School")
-  {
-    type: "school",
-    regex: /\b(?:[A-Z][\w'-]*\s+){1,3}(?:High\s+School|School|University|College|Academy)\b/g,
-  },
-  // School / workplace name (Hebrew / Arabic: the name comes AFTER the word)
-  {
-    type: "school",
-    regex: /(?:בית\s?ספר|ביה["״]ס|תיכון|חטיבת\s?ביניים|אוניברסיטת|مدرسة|ثانوية|كلية|جامعة|\b(?:high\s)?school\b|\buniversity\b|\bcollege\b)(?:\s+[^\s\d,.!?]{2,20}){0,3}/gi,
-  },
-  // Social media username: @noa_123
-  {
-    type: "social_handle",
-    regex: /(?<![\w.])@[A-Za-z0-9_.]{3,30}\b/g,
-  },
+  { type: "email", regex: /(?<![\w.+-])[\w%+-]+(?:[ \t]{0,2}\.[ \t]{0,2}[\w%+-]+)*[ \t]*@[ \t]*(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?[ \t]{0,2}\.[ \t]{0,2})+[a-z]{2,63}\b/gi },
+  // Explicit international prefix and grouped subscriber number. Keep +972
+  // on the stricter Israeli path. Avoid treating unformatted long IDs as phones.
+  { type: "phone", regex: /(?<![\w+])\+(?:1[ -](?:\([2-9]\d{2}\)|[2-9]\d{2})[ -][2-9]\d{2}[ -]\d{4}|(?!972)[2-9]\d{1,2}[ -](?:\(\d{2,4}\)|\d{2,4})(?:[ -]\d{2,4}){2,3})(?!\w)/g,
+    validate: (_, digits, prefix) => digits.length >= 10 && digits.length <= 15 && !idLabel.test(prefix) && !/^(\d)\1+$/.test(digits.slice(-7)) },
+  { type: "credit_card", regex: /(?<![\w])\d(?:[ -]?\d){12,18}(?!\w)/g,
+    validate: (_, digits) => !/^(\d)\1+$/.test(digits) && isValidLuhn(digits) },
+  { type: "id_number", regex: /(?<!\w)\d(?:[ -]?\d){8}(?!\w)/g,
+    validate: (s, digits, prefix) => (idLabel.test(prefix) || /^\d{9}$/.test(s) && !/^0[23489]/.test(s)) && id(digits) },
+  { type: "phone", regex: /(?<![\w+])(?:\+972[ \t-]{0,3}(?:\(0\)[ \t-]{0,3})?(?:\((?:5\d|[23489])\)|5\d|[23489])|\(0(?:5\d|[23489])\)|0(?:5\d|[23489]))[ \t-]{0,3}\d{3}[ \t-]{0,3}\d{2}[ \t-]{0,3}\d{2}(?!\w)/g,
+    validate: (_, digits, prefix) => !idLabel.test(prefix) && !/^(\d)\1+$/.test(digits.slice(-7)) },
+  { type: "license_plate", regex: /(?<!\w)(?:\d{2}[ -]\d{3}[ -]\d{2}|\d{3}[ -]\d{2}[ -]\d{3}|\d{7,8})(?!\w)/g,
+    validate: (s, _, prefix) => !idLabel.test(prefix) && (/[ -]/.test(s) || plateLabel.test(prefix)) },
+  { type: "address", regex: /(?<!\p{L})(?:רחוב|רח['׳]|שדרות|שד['׳]|דרך|סמטת|شارع|طريق|جادة|الشارع)\s+(?:[\p{L}'׳-]{2,24}\s+){1,3}\d{1,4}(?!\d)/gu },
+  { type: "address", regex: /\b\d{1,4}\s+(?:[a-z'-]+\s+){1,3}(?:Street|St|Road|Rd|Avenue|Ave)\b|\b(?:[A-Z][a-z'-]*\s+){1,3}(?:Street|Road|Avenue)\s+\d{1,4}\b/gi },
+  { type: "address", regex: /(?<!\p{L})(?:House\s+Number|Apartment|מספר\s+בית|דירה|رقم\s+(?:المنزل|البيت)|بناية|شقة)\s*[:#-]?\s*\d{1,4}(?!\d)/giu },
+  { type: "address", regex: /(?<!\p{L})(?:(?:Address|כתובת|العنوان|عنوان)\s*:\s*|(?:حي|שכונת)\s+)[\p{L}]{2,24}(?:\s+[\p{L}]{2,24}){0,2}(?:\s+\d{1,4})?/giu },
+  { type: "address", regex: /(?<!\d)\d{1,4}\s+(?:رقم\s+(?:المنزل|البيت)|بناية|شقة|מספר\s+בית|דירה)(?!\p{L})/gu },
+  { type: "school", regex: /\b(?!(?:I|My|Our|The|A|High|Middle|Elementary|This|Like|Love)\b)(?:[A-Z][\w'-]+\s+){1,3}(?:(?:High|Middle|Elementary)\s+)?(?:School|University|College|Academy)\b/g },
+  { type: "school", regex: /(?<!\p{L})(?:(?:مدرستي\s*[:：]\s+)?(?:ال)?مدرسة|בית\s*ספר|ביה["״]ס|תיכון|חטיבת\s*ביניים|אוניברסיטת|מכללת|(?:ال)?(?:ثانوية|كلية|جامعة|ابتدائية|إعدادية))\s+(?!(?:שלי|הוא|היום|هي|جميلة|ممتعة|رائعة|مفتوحة|مغلقة|اليوم|غدا|الابتدائية|الثانوية|الإعدادية)(?!\p{L}))[\p{L}'׳-]{2,24}(?:\s+[\p{L}'׳-]{2,24}){0,2}/gu },
+  // Standalone sign captions only. A bare number or ordinary prose is not a sign.
+  { type: "street_sign", regex: /^(?:(?:רחוב|רח['׳]|שדרות|שד['׳])(?:\s+[\p{Script=Hebrew}'׳-]{2,24}){1,3}|(?:شارع|طريق|جادة|الشارع)(?:\s+[\p{Script=Arabic}-]{2,24}){1,3}|(?!(?:The|A|My|This|Our|Mainly) )(?:(?:[A-Z][a-z'-]+|[A-Z]{2,}) ){1,3}(?:Street|Road|Avenue|STREET|ROAD|AVENUE))$/gu },
+  { type: "house_number", regex: /^(?:Building\s+(?:No\.?|Number|#)|Unit\s*(?:No\.?|#)|בניין(?: מספר)?|מספר בניין|رقم المبنى|مبنى رقم)\s*[:#]?\s*\d{1,4}[a-z]?$/giu },
+  { type: "package_label", regex: /^(?:shipping (?:label|address)|delivery address|ship to|כתובת למשלוח|תווית משלוח|عنوان الشحن|ملصق الشحن|عنوان التوصيل)(?=\s*[:：]|\s*$)/giu },
+  { type: "social_handle", regex: /(?<![\w.+-])@(?![.\d]+(?:\s|$))(?![\w.]*\.\.)[\w.]{2,29}\w(?!\w)/g },
 ];
 
-// Returns a list like: [{ type: "phone", text: "054-1234567", index: 12 }]
 export function findSensitiveText(text) {
+  // Drop Arabic vowel marks and elongation while retaining original UTF-16 offsets.
+  const offsets = [];
+  const normalized = normalizeText(text).replace(/[\s\S]/g, (c, i) => {
+    if (/[\u0640\u064b-\u065f\u0670]/.test(c)) return "";
+    offsets.push(i);
+    return c;
+  });
+  offsets.push(text.length);
   const results = [];
-  const usedRanges = []; // so one piece of text is reported only once
-
-  for (const rule of RULES) {
-    for (const match of text.matchAll(rule.regex)) {
-      const found = match[0].trim();
+  for (const { type, regex, validate } of RULES) {
+    for (const match of normalized.matchAll(regex)) {
       const start = match.index;
       const end = start + match[0].length;
-
-      if (rule.validate && !rule.validate(found)) continue;
-      if (usedRanges.some(([s, e]) => start < e && end > s)) continue;
-
-      usedRanges.push([start, end]);
-      results.push({ type: rule.type, text: found, index: start });
+      if (type === "school" && schoolPhrase.test(match[0])) continue;
+      if (type === "school" && /\b(?:I|We|They|You)\s*$/i.test(normalized.slice(0,start)) &&
+          /^(?:enjoy|like|love|miss|start)\s+school$/i.test(match[0])) continue;
+      if (type === "street_sign" && streetPhrase.test(match[0])) continue;
+      if (validate) {
+        const prefix = normalized.slice(Math.max(0, start - 60), start);
+        if (currency.test(normalized.slice(end)) && !idLabel.test(prefix)) continue;
+        if (unrelated.test(prefix) || /\d[ -]$/.test(prefix) || /^[ -]\d/.test(normalized.slice(end, end + 2))) continue;
+        if (!validate(match[0], match[0].replace(/\D/g, ""), prefix)) continue;
+      }
+      const index = offsets[start], limit = offsets[end];
+      if (results.some(f => index < f.index + f.text.length && limit > f.index)) continue;
+      results.push({ type, text: text.slice(index, limit), index });
     }
   }
   return results.sort((a, b) => a.index - b.index);
 }
 
-// Hides most of the text, so the app never shows the full private info.
-//   054-1234567 -> 054-***4567    noa@gmail.com -> n**@gmail.com
-export function maskText(type, text) {
-  if (type === "email") {
-    const [name, domain] = text.split("@");
-    return name[0] + "*".repeat(Math.max(2, name.length - 1)) + "@" + domain;
-  }
-  if (["phone", "id_number", "credit_card", "license_plate"].includes(type)) {
-    let digitsSeen = 0;
-    const totalDigits = text.replace(/\D/g, "").length;
-    return text.replace(/\d/g, (d) => {
-      digitsSeen++;
-      // short numbers (plates) keep 2 digits at each end, long ones keep 3 + 4
-      const [head, tail] = totalDigits <= 8 ? [2, 2] : [3, 4];
-      const keep = digitsSeen <= head || digitsSeen > totalDigits - tail;
-      return keep ? d : "*";
-    });
-  }
-  return text; // addresses, schools, usernames are shown as-is
+// Never include OCR values (including school names or email domains) in reports.
+export function maskText(type) {
+  return ({
+    street_sign: "Street name", house_number: "Building number", package_label: "Shipping label",
+    phone: "Phone number", email: "Email address", id_number: "ID number",
+    credit_card: "Payment card", license_plate: "License plate",
+    address: "Potential location", school: "School name", social_handle: "Username",
+  })[type] ?? "Sensitive text";
 }
 
 // ----- helpers -----

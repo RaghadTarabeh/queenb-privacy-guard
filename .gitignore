@@ -24,3 +24,5 @@ npm-debug.log*
 
 # OCR language files (copied automatically from node_modules)
 .tesseract-data/
+/server/local-models/
+/server/test-output/

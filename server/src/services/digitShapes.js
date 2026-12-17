@@ -1,0 +1,106 @@
+﻿import sharp from "sharp";
+
+// A fallback for isolated printed numerals, never a letter substitution table.
+// Match the ink against local font glyphs. Only the synthetic reference shapes
+// survive a request. Reject joined, ambiguous or low-contrast components.
+function components(data, width, height) {
+  const parts = [];
+  let current;
+  for (let x=0; x<width; x++) {
+    let top=height, bottom=-1;
+    for (let y=0; y<height; y++) {
+      if (!data[y*width+x]) continue;
+      top=Math.min(top,y);
+      bottom=y;
+    }
+    if (bottom<0) { current=undefined; continue; }
+    if (!current) {
+      current={left:x,top,bottom};
+      parts.push(current);
+    }
+    current.right=x;
+    current.top=Math.min(current.top,top);
+    current.bottom=Math.max(current.bottom,bottom);
+  }
+  for (const p of parts) {
+    p.w=p.right-p.left+1;
+    p.h=p.bottom-p.top+1;
+    p.mask=[];
+    for (let j=0;j<16;j++) for (let i=0;i<12;i++) {
+      const x=p.left+Math.floor((i+.5)*p.w/12);
+      const y=p.top+Math.floor((j+.5)*p.h/16);
+      p.mask.push(data[y*width+x]);
+    }
+  }
+  return parts;
+}
+
+let atlas;
+async function references() {
+  const samples=[];
+  for (const font of ["Arial 32","Tahoma 40","Arial 48"]) {
+    // Isolate each digit so bidi layout cannot reorder the atlas.
+    for (const text of "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹0123456789") {
+      const {data,info}=await sharp({text:{text,font,rgba:true}})
+        .extractChannel("alpha").raw().toBuffer({resolveWithObject:true});
+      const parts=components(data.map(v=>Number(v>=128)),info.width,info.height);
+      if (parts.length===1) samples.push({...parts[0],digit:text.charCodeAt(0)&15, arabic:text.charCodeAt(0)>127});
+    }
+  }
+  return samples;
+}
+
+function classify(part, samples) {
+  let bestArabic=Infinity, bestWestern=Infinity;
+  const scores=Array(10).fill(Infinity);
+  for (const s of samples) {
+    const aspect=Math.abs(Math.log(part.w*s.h/(part.h*s.w)));
+    if (aspect>.55) continue;
+    let errors=0;
+    for (let i=0;i<s.mask.length;i++) errors+=Number(part.mask[i]!==s.mask[i]);
+    const score=errors/s.mask.length+aspect*.18;
+    if (s.arabic) bestArabic=Math.min(bestArabic,score);
+    else bestWestern=Math.min(bestWestern,score);
+    scores[s.digit]=Math.min(scores[s.digit],score);
+  }
+  const best=Math.min(...scores);
+  if (best>.24 || scores.filter(score=>score<best+.035).length!==1) return null;
+  return {similarity:1-best, digit:String(scores.indexOf(best)), arabic:bestArabic < bestWestern};
+}
+
+export async function readDigitGroups(image, size, b) {
+  const left=Math.max(0,b.x0-3), top=Math.max(0,b.y0-3);
+  const width=Math.min(size.width,b.x1+3)-left, height=Math.min(size.height,b.y1+3)-top;
+  if (width<5 || height<9 || width>800 || height>96) return null;
+  const pixels=await sharp(image).extract({left,top,width,height}).grayscale().raw().toBuffer();
+  let low=255, high=0;
+  for (const v of pixels) {low=Math.min(low,v);high=Math.max(high,v);}
+  if (high-low<60) return null;
+  const mid=(high+low)/2, light=pixels[0]>mid;
+  const parts=components(pixels.map(v=>Number((v>mid)!==light)),width,height);
+  if (!parts.length || parts.length>24) return null;
+  const maxH=Math.max(...parts.map(p=>p.h));
+  if (maxH<8) return null;
+  const samples=await (atlas ??= references().catch(()=>[]));
+  const groups=[""];
+  let prev, arabic=0, similarity=1;
+  for (const p of parts) {
+    if (p.w>2*p.h && p.h<maxH*.3) { prev=undefined; continue; }
+    if (groups.at(-1) && (!prev || p.left-prev.right>maxH*.8)) groups.push("");
+    const result=classify(p,samples);
+    if (!result) return null;
+    similarity=Math.min(similarity,result.similarity);
+    if (result.arabic) arabic++;
+    const {digit}=result;
+    if (p.h<maxH*.45 && digit!=="0") return null;
+    groups[groups.length-1]+=digit;
+    prev=p;
+  }
+  // Restore RTL group order only for Arabic-script groups. Never reverse digits.
+  return {
+    similarity,
+    digits: (arabic > parts.length/2 ? groups.reverse() : groups).join(""),
+    bbox: { x0:left+parts[0].left, x1:left+parts.at(-1).right+1,
+      y0:top+Math.min(...parts.map(p=>p.top)), y1:top+Math.max(...parts.map(p=>p.bottom))+1 },
+  };
+}

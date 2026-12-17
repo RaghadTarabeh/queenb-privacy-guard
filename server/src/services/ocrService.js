@@ -1,3 +1,5 @@
+import { textBands } from "./textBands.js";
+import { readDigitGroups } from "./digitShapes.js";
 // Reads the text inside a photo (OCR) with Tesseract.js, then runs our text rules on it.
 // Everything runs on OUR server: the photo is never sent to another company.
 
@@ -5,8 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import sharp from "sharp";
+import { iou } from "./geometry.js";
 import { createWorker, OEM } from "tesseract.js";
-import { findSensitiveText, maskText } from "./textRules.js";
+import { detectorWorker } from "./detectorWorker.js";
+import { findSensitiveText, maskText, normalizeText, unrelatedNumberPrefix } from "./textRules.js";
 
 const require = createRequire(import.meta.url);
 const LANGUAGES = ["eng", "heb", "ara"];
@@ -39,127 +43,353 @@ const PASSES = {
   numbers: "eng",
   signs: LANGUAGES.join("+"),
 };
-const workers = {};
-
-function getWorker(pass) {
-  if (!workers[pass]) {
+const readers = Object.entries(PASSES).map(([pass, languages]) => ({
+  pass,
+  use: detectorWorker(async () => {
     prepareLanguageFiles();
-    console.log(`Starting OCR "${pass}" reader (first time takes a few seconds)...`);
-    workers[pass] = createWorker(PASSES[pass], OEM.LSTM_ONLY, {
-      langPath: LANG_DIR,
-      cachePath: LANG_DIR,
-      gzip: true,
+    return createWorker(languages, OEM.LSTM_ONLY, {
+      langPath: LANG_DIR, cachePath: LANG_DIR, gzip: true,
+      // Job rejections are handled by detectorWorker. Avoid the default uncaught throw.
+      errorHandler: () => {},
     });
-  }
-  return workers[pass];
-}
+  }),
+}));
 
 // ---------- 3. Read the photo ----------
 export async function ocrAnalyze(buffer) {
-  // Turn the photo the right way (phones save it sideways + a "rotate me" note),
-  // shrink it if it is huge, and make it grayscale (easier to read).
-  const { data: image, info } = await sharp(buffer)
-    .rotate()
-    .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
-    .grayscale()
-    .png()
-    .toBuffer({ resolveWithObject: true });
+  // Upscale only small crops. Use actual output dimensions after EXIF rotation.
+  const input = sharp(buffer);
+  const { width, height, hasAlpha } = await input.metadata();
+  const side = Math.max(width, height);
+  const target = side <= 480 ? side * 2 : MAX_SIDE;
+  const prepared = input.rotate()
+    .resize({ width: target, height: target, fit: "inside", withoutEnlargement: side > 480 })
+    .grayscale();
+  if (!hasAlpha) prepared.toColourspace("b-w");
+  const { data: image, info } = await prepared.png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
 
   const findings = [];
-  for (const pass of Object.keys(PASSES)) {
-    const worker = await getWorker(pass);
-    const { data } = await worker.recognize(image, {}, { blocks: true });
-
-    for (const line of getLines(data)) {
-      if (line.confidence < MIN_CONFIDENCE) continue;
-
-      const text = cleanText(line.text);
-      for (const match of findSensitiveText(text)) {
-        findings.push({
-          type: match.type,
-          text: maskText(match.type, match.text), // never send the full number back
-          box: boxForMatch(line, text, match, info),
-          confidence: Math.round(line.confidence) / 100,
-        });
+  // Scan-scoped evidence only. Never attach recognized strings to API objects.
+  const evidence = new WeakMap();
+  // Two fixed workers; preserve pass order for evidence, confidence and deduplication.
+  const passes = await Promise.allSettled(readers.map(({ use }) =>
+    use(worker => worker.recognize(image, {}, { blocks: true }))));
+  for (const [i, result] of passes.entries()) {
+    if (result.status === "rejected") throw result.reason;
+    const { pass, use } = readers[i];
+    const { data } = result.value;
+    // Mixed-script segmentation can split one Arabic sign into separate rows.
+    // Retry only small unmatched Arabic crops, on the same worker and full frame.
+    const before = findings.length;
+    for (const block of data.blocks || []) {
+      for (const paragraph of block.paragraphs || []) {
+        findings.push(...locateLines(paragraph.lines || [], info, evidence));
+      }
+    }
+    if (pass === "signs" && side <= 480 && before === findings.length &&
+        /\p{Script=Arabic}/u.test(data.text)) {
+      const retry = await sharp(buffer).rotate()
+        .resize({ width: Math.round(side * 1.5), height: Math.round(side * 1.5), fit: "inside" })
+        .grayscale().threshold(225).png().toBuffer({ resolveWithObject: true });
+      const second = await use(worker => worker.recognize(retry.data, {}, { blocks: true }));
+      for (const block of second.data.blocks || []) {
+        for (const paragraph of block.paragraphs || []) {
+          findings.push(...locateLines(paragraph.lines || [], retry.info, evidence));
+        }
       }
     }
   }
-  return removeDuplicates(findings);
-}
-
-// ---------- helpers ----------
-
-// Tesseract returns blocks → paragraphs → lines → words. We only need the lines.
-function getLines(data) {
-  const lines = [];
-  for (const block of data.blocks || []) {
-    for (const paragraph of block.paragraphs || []) {
-      for (const line of paragraph.lines || []) lines.push(line);
+  // Only retry a blank reading on a small, low-contrast image. Skip solid
+  // backgrounds and normal photographs with a wide grayscale range.
+  if (side <= 1200 && passes.every(p => !p.value.data.text.trim())) {
+    const { channels: [gray] } = await sharp(image).stats();
+    if (gray.max - gray.min <= 160 && gray.stdev > 2) {
+      const retry = await sharp(image).resize(Math.round(info.width * 1.5))
+        .normalise().png().toBuffer({ resolveWithObject: true });
+      const { data } = await readers[1].use(worker => worker.recognize(retry.data, {}, { blocks: true }));
+      findings.push(...locateLines(linesOf(data), retry.info, evidence));
     }
   }
-  return lines;
+  if (!findings.length && passes.every(p => /^(?:\d{1,2}:\d{2})?$/.test(p.value.data.text.trim()))) {
+    await retryEmpty(image, info, findings, evidence);
+  }
+  await retryLines(passes, findings, image, info, evidence);
+  await recoverDigits(passes[1].value.data, image, info, findings, evidence);
+  const excluded = excludedNumbers(passes[1].value.data, info);
+  const kept = findings.filter(f => !excluded.some(e => e.confidence > f.confidence &&
+    e.digits === evidence.get(f) && iou(e.box, f.box) >= 0.8));
+  return removeDuplicates(kept, evidence);
 }
 
-// Makes OCR text easier for the rules. Every change keeps the text the SAME LENGTH,
-// so the positions of words in the line stay correct.
-//  - Arabic-Indic digits (٠١٢...) -> 0 1 2...
-//  - invisible right-to-left / left-to-right marks (added around Hebrew/Arabic) -> space
-function cleanText(text) {
-  return text
-    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ");
+function linesOf(data) {
+  return (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
 }
 
-// Both passes often find the same thing. Keep one: same type + boxes overlap.
-function removeDuplicates(findings) {
+// The English pass can see a valid number but misread its RTL order/product
+// label. Require the same digits at the same location in a stronger reading.
+function excludedNumbers(data, size) {
+  const excluded = [];
+  for (const raw of linesOf(data)) {
+    const line = indexLine(raw);
+    if (!line) continue;
+    for (const word of line.words) {
+      const digits = normalizeText(line.text.slice(word.start, word.end));
+      if (!/^\d{9,10}$/.test(digits) || !unrelatedNumberPrefix(line.text.slice(0, word.start))) continue;
+      const box = normalizedBox([word], size);
+      if (box) excluded.push({ digits, box, confidence: line.confidence / 100 });
+    }
+  }
+  return excluded;
+}
+
+// Return crop coordinates to the normalized, EXIF-oriented full frame.
+function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
+  const { width, height, left, top } = rect;
+  const b = match.box;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const dx = (b.x - .5 + b.width/2) * output.width;
+  const dy = (b.y - .5 + b.height/2) * output.height;
+  const cx = left + width/2 + dx*cos - dy*sin;
+  const cy = top + height/2 + dx*sin + dy*cos;
+  // Tiny bands already have four pixels of padding on the enlarged crop.
+  const margin = scale > 2 ? 1 : 4 - 4/scale;
+  const hw = (b.width*output.width*cos + b.height*output.height*Math.abs(sin))/2 + margin;
+  const hh = (b.height*output.height*cos + b.width*output.width*Math.abs(sin))/2 + margin;
+  const x = Math.max(0,cx-hw), y = Math.max(0,cy-hh);
+  if (x >= size.width || y >= size.height || cx+hw <= 0 || cy+hh <= 0) return false;
+  match.box = {
+    x:x/size.width, y:y/size.height,
+    width:(Math.min(size.width,cx+hw)-x)/size.width,
+    height:(Math.min(size.height,cy+hh)-y)/size.height,
+  };
+  return true;
+}
+
+async function retryEmpty(image, size, findings, evidence) {
+  // textBands caps work at two crops of <=440k output pixels each. Queue
+  // delay must not silently suppress the second band.
+  const frame = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+  for (const {scale,...rect} of textBands(frame)) {
+    const crop = await sharp(frame.data, { raw: frame.info }).extract(rect)
+      .resize(rect.width*scale).png({ compressionLevel: 1 }).toBuffer();
+    const {data} = await readers[1].use(w => w.recognize(crop,
+      {tessedit_pageseg_mode:"7"}, {blocks:true}));
+    const matches = locateLines(linesOf(data), {width:rect.width*scale,height:rect.height*scale}, evidence);
+    for (const match of matches) {
+      if (projectCrop(match,rect,size,scale)) findings.push(match);
+    }
+  }
+}
+
+// Never guess a missing character. Re-read a small region and require a
+// complete match at the normal confidence on the second reading.
+async function retryLines(passes, findings, image, size, evidence) {
+  let budget = 3;
+  const attempted = new Set();
+  const start = performance.now();
+  for (const [i, { use, pass }] of readers.entries()) {
+    for (const line of linesOf(passes[i].value.data)) {
+      const type = pass === "numbers" && /[\w.+-]\s*@\s*[a-z0-9]/i.test(line.text) ? "email"
+        : pass === "signs" && /\p{Script=Hebrew}+\s+\d+\s+\p{Script=Hebrew}+/u.test(line.text) ? "school"
+        : null;
+      if (!type) continue;
+      const region = normalizedBox(line.words || [], size);
+      if (!region || findings.some(f => f.type === type && iou(f.box, region) > 0.1)) continue;
+      const { x0, y0, x1, y1 } = bounds(line.words);
+      const left = Math.max(0, x0 - 12), top = Math.max(0, y0 - 12);
+      const width = Math.min(size.width, x1 + 12) - left;
+      const height = Math.min(size.height, y1 + 12) - top;
+      if (width > 1200 || height > 180) continue;
+      const key = JSON.stringify([pass,left,top,width,height,line.baseline]);
+      if (attempted.has(key)) continue;
+      attempted.add(key);
+      const crop = await sharp(image).extract({ left, top, width, height })
+        .resize(width * 2).png({ compressionLevel: 1 }).toBuffer();
+      const { data } = await use(worker => worker.recognize(crop,
+        { tessedit_pageseg_mode: "7" }, { blocks: true }));
+      const matches = locateLines(linesOf(data), { width: width * 2, height: height * 2 }, evidence);
+      for (const match of matches) {
+        if (match.type !== type) continue;
+        if (projectCrop(match, {left,top,width,height}, size, 2)) findings.push(match);
+      }
+      if (--budget === 0) return;
+      // Deskew only after the ordinary email retry failed and the measured
+      // baseline indicates a moderate tilt. Never loop over candidate angles.
+      if (performance.now()-start > 800 || type !== "email" || matches.some(m => m.type === type) || !line.baseline) continue;
+      const base = line.baseline;
+      const angle = Math.atan2(base.y1-base.y0,base.x1-base.x0);
+      if (!(Math.abs(angle) >= .045 && Math.abs(angle) <= .21)) continue;
+      const rotated = await sharp(crop).rotate(-angle*180/Math.PI,{background:"white"})
+        .png().toBuffer({resolveWithObject:true});
+      const retry = await use(w => w.recognize(rotated.data, {tessedit_pageseg_mode:"7"}, {blocks:true}));
+      for (const match of locateLines(linesOf(retry.data), rotated.info, evidence)) {
+        if (match.type !== type) continue;
+        if (projectCrop(match, {left,top,width,height}, size, 2, angle,
+          {width:rotated.info.width/2,height:rotated.info.height/2})) findings.push(match);
+      }
+      if (--budget === 0) return;
+    }
+  }
+}
+
+// A validated label and an adjacent short line are required before looking at
+// individual glyphs. Do not replace arbitrary OCR letters with similar digits.
+async function recoverDigits(data, image, size, findings, evidence) {
+  const lines = linesOf(data);
+  let budget = 3;
+  for (const [i, raw] of lines.entries()) {
+    const line = indexLine(raw);
+    if (!line) continue;
+    const label = line.text.trim();
+    const type = /^(?:رقم\s+)?(?:الهاتف|هاتف|تلفوني|טלפון|מספר טלפון|מספר פלאפון)[:：]?$/.test(label) ? "phone"
+      : /^(?:رقم الهوية|תעודת זהות)[:：]?$/.test(label) ? "id_number"
+      : /^(?:بطاقة|بطاقة ائتمان)[:：]?$/.test(label) ? "credit_card"
+      : /^(?:شارع|طريق|شقة|بناية|رقم البيت|رقم المنزل)\s/.test(label) ? "address" : null;
+    if (!type) continue;
+    const street = type === "address";
+    const words = street ? raw.words : lines[i+1]?.words;
+    if (!words?.length) continue;
+    const box = normalizedBox(words, size);
+    if (!box || findings.some(f => iou(f.box, box) > .4)) continue;
+    const anchor = bounds(raw.words);
+    const b = bounds(street ? [words.at(-1)] : words);
+    if (!anchor || !b) continue;
+    if (street) {
+      if (b.x1 - b.x0 > 3 * (b.y1 - b.y0) || /\p{Nd}/u.test(words.at(-1).text)) continue;
+    } else if (b.y0 < anchor.y1 - 4 || b.y0 - anchor.y1 > 80 ||
+        b.x0 > anchor.x1 || b.x1 < anchor.x0) continue;
+    if (budget-- === 0) break;
+    const result = await readDigitGroups(image, size, b);
+    if (!result) continue;
+    const { digits, bbox } = result;
+    const value = street ? label.slice(0,line.words.at(-1).start) + digits : digits;
+    const candidate = street ? value : label + " " + value;
+    const match = findSensitiveText(candidate).find(m => m.type === type &&
+      m.index + m.text.length === candidate.length && (street || m.text === digits));
+    if (!match) continue;
+    const finding = {
+      type, box: street ? box : normalizedBox([{bbox}],size), text:maskText(type),
+      confidence: Math.min(line.confidence / 100, result.similarity),
+    };
+    evidence.set(finding, normalizeText(match.text).toLowerCase());
+    findings.push(finding);
+  }
+}
+
+// Separate distant columns before classifying tokens. Keep the original
+// reading order inside each column, including RTL lines.
+function columns(line) {
+  const words = line.words || [];
+  if (words.length < 2 || !bounds(words)) return [line];
+  const sorted = [...words].sort((a,b) => a.bbox.x0 - b.bbox.x0);
+  const groups = [];
+  let right = -Infinity;
+  for (const word of sorted) {
+    const b = word.bbox;
+    if (b.x0 - right > Math.max(80, 4 * (b.y1 - b.y0))) groups.push(new Set());
+    groups.at(-1).add(word);
+    right = Math.max(right,b.x1);
+  }
+  if (groups.length === 1) return [line];
+  return groups.map(group => ({...line,words:words.filter(w=>group.has(w))}));
+}
+
+// Index the actual tokens in reading order. Coordinates can decrease in RTL.
+function indexLine(line) {
+  if (!Number.isFinite(line.confidence) || line.confidence < MIN_CONFIDENCE || line.confidence > 100) return null;
+  let text = "";
+  const words = [];
+  for (const word of line.words || []) {
+    const token = word.text?.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
+    if (!token) continue;
+    if (text) text += " ";
+    const start = text.length;
+    text += token;
+    words.push({ start, end: text.length, bbox: word.bbox });
+  }
+  return words.length ? { text, words, confidence: line.confidence } : null;
+}
+
+function bounds(words) {
+  if (!words.length || words.some(({ bbox: b }) => !b ||
+    ![b.x0,b.x1,b.y0,b.y1].every(Number.isFinite) || b.x1 <= b.x0 || b.y1 <= b.y0)) return null;
+  const boxes = words.map(w => w.bbox);
+  return {
+    x0: Math.min(...boxes.map(b => b.x0)), x1: Math.max(...boxes.map(b => b.x1)),
+    y0: Math.min(...boxes.map(b => b.y0)), y1: Math.max(...boxes.map(b => b.y1)),
+  };
+}
+
+function normalizedBox(words, { width, height }) {
+  const b = bounds(words);
+  if (!b || !(width > 0 && height > 0) || b.x1 <= 0 || b.y1 <= 0 || b.x0 >= width || b.y0 >= height) return null;
+  const x = Math.max(0, b.x0 - 4) / width;
+  const y = Math.max(0, b.y0 - 4) / height;
+  return { x, y, width: Math.min(1, (b.x1 + 4) / width) - x,
+    height: Math.min(1, (b.y1 + 4) / height) - y };
+}
+
+function adjacent(first, second) {
+  const a = bounds(first.words), b = bounds(second.words);
+  if (!a || !b) return false;
+  const h = Math.min(a.y1 - a.y0, b.y1 - b.y0);
+  const rtl = /[\u0590-\u06ff]/.test(first.text);
+  const delta = rtl ? a.x1 - b.x1 : a.x0 - b.x0;
+  return b.y0 >= a.y1 - h * 0.2 && b.y0 - a.y1 <= h && Math.abs(delta) <= h * 1.5;
+}
+
+export function locateLines(lines, size, evidence = new WeakMap()) {
+  const indexed = lines.flatMap(columns).map(indexLine);
+  const found = [];
+  function add(line, type, start, end) {
+    const words = line.words.filter(w => w.start < end && w.end > start);
+    const box = normalizedBox(words, size);
+    if (!box) return;
+    const finding = { type, text: maskText(type), box, confidence: line.confidence / 100 };
+    const value = normalizeText(line.text.slice(start,end)).toLowerCase();
+    // RTL segmentation sometimes moves a leading house number to the end.
+    // Canonicalize only a single edge number. The overlap test still applies.
+    const key = type === "address" && /^\d{1,4}\s+\D+$/.test(value)
+      ? value.replace(/^(\d+)\s+(.+)$/, "$2 $1") : value;
+    evidence.set(finding, NUMERIC_TYPES.has(type) ? key.replace(/\D/g,"") : key.replace(/\s+/g," "));
+    found.push(finding);
+  }
+  indexed.forEach((line, i) => {
+    if (!line) return;
+    const next = indexed[i + 1];
+    for (const m of findSensitiveText(line.text)) {
+      // A following number may be part of an address. Require alignment below.
+      if (m.type === "street_sign" && next && /^\p{Nd}/u.test(next.text)) continue;
+      add(line, m.type, m.index, m.index + m.text.length);
+    }
+    if (!next || !adjacent(line, next) || !/(?:רחוב|רח['׳]|דרך|שדרות|شارع|طريق|جادة|\d{1,4}|[٠-٩۰-۹])/u.test(line.text)) return;
+    // Require a street marker and a number across the break. Localize each
+    // fragment separately to avoid covering the whitespace between lines.
+    const split = line.text.length;
+    const joined = line.text + " " + next.text;
+    for (const m of findSensitiveText(joined)) {
+      const end = m.index + m.text.length;
+      if (m.type !== "address" || m.index >= split || end <= split + 1 ||
+          !/\p{Nd}/u.test(m.text) || !/(?:רחוב|רח['׳]|דרך|שדרות|شارع|طريق|جادة|\b(?:Street|St|Road|Rd|Avenue|Ave)\b)/iu.test(m.text)) continue;
+      add(line, "address", m.index, split);
+      add(next, "address", 0, end - split - 1);
+    }
+  });
+  return removeDuplicates(found, evidence);
+}
+
+// Mutual overlap avoids dropping a larger region containing a smaller match.
+const NUMERIC_TYPES = new Set(["id_number", "license_plate", "phone", "credit_card"]);
+function removeDuplicates(findings, evidence) {
   const sorted = [...findings].sort((a, b) => b.confidence - a.confidence);
   const kept = [];
   for (const f of sorted) {
-    const duplicate = kept.some((k) => k.type === f.type && overlap(k.box, f.box) > 0.3);
+    const duplicate = kept.some((k) => {
+      if (evidence.get(k) !== evidence.get(f)) return false;
+      if (k.type === f.type) return iou(k.box, f.box) >= 0.65;
+      return NUMERIC_TYPES.has(k.type) && NUMERIC_TYPES.has(f.type) && iou(k.box, f.box) > 0.85;
+    });
     if (!duplicate) kept.push(f);
   }
   return kept.sort((a, b) => a.box.y - b.box.y); // top of the photo first
-}
-
-// How much two boxes overlap: 0 = not at all, 1 = the same box
-function overlap(a, b) {
-  const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-  const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-  if (w <= 0 || h <= 0) return 0;
-  const shared = w * h;
-  return shared / Math.min(a.width * a.height, b.width * b.height);
-}
-
-// Finds the words that make up the match, and returns one box around them,
-// relative to the photo size (0..1), as the frontend expects (see docs/API.md).
-function boxForMatch(line, lineText, match, size) {
-  const matchStart = match.index;
-  const matchEnd = match.index + match.text.length;
-
-  let cursor = 0;
-  const hitWords = [];
-  for (const word of line.words || []) {
-    const start = lineText.indexOf(word.text, cursor);
-    if (start === -1) continue;
-    const end = start + word.text.length;
-    cursor = end;
-    if (start < matchEnd && end > matchStart) hitWords.push(word);
-  }
-
-  const boxes = (hitWords.length ? hitWords : [line]).map((w) => w.bbox);
-  const x0 = Math.min(...boxes.map((b) => b.x0));
-  const y0 = Math.min(...boxes.map((b) => b.y0));
-  const x1 = Math.max(...boxes.map((b) => b.x1));
-  const y1 = Math.max(...boxes.map((b) => b.y1));
-
-  // a little padding so the blur fully covers the text
-  const pad = 4;
-  const round = (n) => Math.round(n * 1000) / 1000;
-  return {
-    x: round(Math.max(0, x0 - pad) / size.width),
-    y: round(Math.max(0, y0 - pad) / size.height),
-    width: round(Math.min(size.width, x1 + pad) / size.width - Math.max(0, x0 - pad) / size.width),
-    height: round(Math.min(size.height, y1 + pad) / size.height - Math.max(0, y0 - pad) / size.height),
-  };
 }
