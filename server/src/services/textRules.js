@@ -7,6 +7,7 @@ export function normalizeText(text) {
 
 const idLabel = /(?:\bID(?:\s+Number)?|Identity Number|תעודת\s+זהות|ת\s*\.?\s*ז\.?|מספר\s+זהות|رقم\s+الهوية|بطاقة\s+الهوية)\s*[:#-]?\s*$/iu;
 const unrelated = /(?:\b(?:order|product|item|sku|invoice|serial|price|tracking|receipt|reference|random|barcode|catalog)|הזמנה|מוצר|מק"ט|מחיר|الطلب|المنتج|السعر)(?:\s+(?:id|code|number|no\.?))?\s*[:#-]*\s*$|[$₪€]\s*$/iu;
+export const unrelatedNumberPrefix = prefix => unrelated.test(prefix);
 const currency = /^\s*(?:[$₪€]|(?:USD|ILS|EUR)\b|ש"ח|شيكل)/iu;
 
 // Reject generic phrases only when they make up the entire candidate.
@@ -16,7 +17,11 @@ const plateLabel = /(?:plate|רכב|لوحة)\s*[:#-]?\s*$/iu;
 const id = s => !/^(\d)\1+$/.test(s) && isValidIsraeliId(s);
 
 const RULES = [
-  { type: "email", regex: /(?<![\w.+-])[\w%+-]+(?:\.[\w%+-]+)*[ \t]*@[ \t]*(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}\b/gi },
+  { type: "email", regex: /(?<![\w.+-])[\w%+-]+(?:[ \t]{0,2}\.[ \t]{0,2}[\w%+-]+)*[ \t]*@[ \t]*(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?[ \t]{0,2}\.[ \t]{0,2})+[a-z]{2,63}\b/gi },
+  // Explicit international prefix and grouped subscriber number. Keep +972
+  // on the stricter Israeli path. Avoid treating unformatted long IDs as phones.
+  { type: "phone", regex: /(?<![\w+])\+(?:1[ -](?:\([2-9]\d{2}\)|[2-9]\d{2})[ -][2-9]\d{2}[ -]\d{4}|(?!972)[2-9]\d{1,2}[ -](?:\(\d{2,4}\)|\d{2,4})(?:[ -]\d{2,4}){2,3})(?!\w)/g,
+    validate: (_, digits, prefix) => digits.length >= 10 && digits.length <= 15 && !idLabel.test(prefix) && !/^(\d)\1+$/.test(digits.slice(-7)) },
   { type: "credit_card", regex: /(?<![\w])\d(?:[ -]?\d){12,18}(?!\w)/g,
     validate: (_, digits) => !/^(\d)\1+$/.test(digits) && isValidLuhn(digits) },
   { type: "id_number", regex: /(?<!\w)\d(?:[ -]?\d){8}(?!\w)/g,

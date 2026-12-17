@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { iou } from "./geometry.js";
 import { createWorker, OEM } from "tesseract.js";
 import { detectorWorker } from "./detectorWorker.js";
-import { findSensitiveText, maskText, normalizeText } from "./textRules.js";
+import { findSensitiveText, maskText, normalizeText, unrelatedNumberPrefix } from "./textRules.js";
 
 const require = createRequire(import.meta.url);
 const LANGUAGES = ["eng", "heb", "ara"];
@@ -95,7 +95,84 @@ export async function ocrAnalyze(buffer) {
       }
     }
   }
-  return removeDuplicates(findings, evidence);
+  // Only retry a blank reading on a small, low-contrast image. Skip solid
+  // backgrounds and normal photographs with a wide grayscale range.
+  if (side <= 1200 && passes.every(p => !p.value.data.text.trim())) {
+    const { channels: [gray] } = await sharp(image).stats();
+    if (gray.max - gray.min <= 160 && gray.stdev > 2) {
+      const retry = await sharp(image).resize(Math.round(info.width * 1.5))
+        .normalise().png().toBuffer({ resolveWithObject: true });
+      const { data } = await readers[1].use(worker => worker.recognize(retry.data, {}, { blocks: true }));
+      findings.push(...locateLines(linesOf(data), retry.info, evidence));
+    }
+  }
+  await retryLines(passes, findings, image, info, evidence);
+  const excluded = excludedNumbers(passes[1].value.data, info);
+  const kept = findings.filter(f => !excluded.some(e => e.confidence > f.confidence &&
+    e.digits === evidence.get(f) && iou(e.box, f.box) >= 0.8));
+  return removeDuplicates(kept, evidence);
+}
+
+function linesOf(data) {
+  return (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
+}
+
+// The English pass can see a valid number but misread its RTL order/product
+// label. Require the same digits at the same location in a stronger reading.
+function excludedNumbers(data, size) {
+  const excluded = [];
+  for (const raw of linesOf(data)) {
+    const line = indexLine(raw);
+    if (!line) continue;
+    for (const word of line.words) {
+      const digits = normalizeText(line.text.slice(word.start, word.end));
+      if (!/^\d{9,10}$/.test(digits) || !unrelatedNumberPrefix(line.text.slice(0, word.start))) continue;
+      const box = normalizedBox([word], size);
+      if (box) excluded.push({ digits, box, confidence: line.confidence / 100 });
+    }
+  }
+  return excluded;
+}
+
+// Never guess a missing character. Re-read a small region and require a
+// complete match at the normal confidence on the second reading.
+async function retryLines(passes, findings, image, size, evidence) {
+  let budget = 3;
+  for (const [i, { use, pass }] of readers.entries()) {
+    for (const line of linesOf(passes[i].value.data)) {
+      const type = pass === "numbers" && /[\w.+-]\s*@\s*[a-z0-9]/i.test(line.text) ? "email"
+        : pass === "signs" && /\p{Script=Hebrew}+\s+\d+\s+\p{Script=Hebrew}+/u.test(line.text) ? "school"
+        : null;
+      if (!type) continue;
+      const region = normalizedBox(line.words || [], size);
+      if (!region || findings.some(f => f.type === type && iou(f.box, region) > 0.1)) continue;
+      const { x0, y0, x1, y1 } = bounds(line.words);
+      const left = Math.max(0, x0 - 12), top = Math.max(0, y0 - 12);
+      const width = Math.min(size.width, x1 + 12) - left;
+      const height = Math.min(size.height, y1 + 12) - top;
+      if (width > 1200 || height > 180) continue;
+      const crop = await sharp(image).extract({ left, top, width, height })
+        .resize(width * 2).png().toBuffer();
+      const { data } = await use(worker => worker.recognize(crop,
+        { tessedit_pageseg_mode: "7" }, { blocks: true }));
+      const matches = locateLines(linesOf(data), { width: width * 2, height: height * 2 }, evidence);
+      for (const match of matches) {
+        if (match.type !== type) continue;
+        const b = match.box;
+        // The doubled crop already includes two source pixels of padding.
+        // Restore the normal four-pixel margin in full-frame coordinates.
+        const x = Math.max(0, left + b.x * width - 2);
+        const y = Math.max(0, top + b.y * height - 2);
+        match.box = {
+          x: x / size.width, y: y / size.height,
+          width: (Math.min(size.width, left + (b.x + b.width) * width + 2) - x) / size.width,
+          height: (Math.min(size.height, top + (b.y + b.height) * height + 2) - y) / size.height,
+        };
+        findings.push(match);
+      }
+      if (--budget === 0) return;
+    }
+  }
 }
 
 // Index the actual tokens in reading order. Coordinates can decrease in RTL.
