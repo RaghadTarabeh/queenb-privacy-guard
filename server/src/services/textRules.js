@@ -32,10 +32,11 @@ const RULES = [
     validate: (s, _, prefix) => !idLabel.test(prefix) && (/[ -]/.test(s) || plateLabel.test(prefix)) },
   { type: "address", regex: /(?<!\p{L})(?:רחוב|רח['׳]|שדרות|שד['׳]|דרך|סמטת|شارع|طريق|جادة|الشارع)\s+(?:[\p{L}'׳-]{2,24}\s+){1,3}\d{1,4}(?!\d)/gu },
   { type: "address", regex: /\b\d{1,4}\s+(?:[a-z'-]+\s+){1,3}(?:Street|St|Road|Rd|Avenue|Ave)\b|\b(?:[A-Z][a-z'-]*\s+){1,3}(?:Street|Road|Avenue)\s+\d{1,4}\b/gi },
-  { type: "address", regex: /(?<!\p{L})(?:House\s+Number|Apartment|מספר\s+בית|דירה|رقم\s+المنزل|شقة)\s*[:#-]?\s*\d{1,4}(?!\d)/giu },
+  { type: "address", regex: /(?<!\p{L})(?:House\s+Number|Apartment|מספר\s+בית|דירה|رقم\s+(?:المنزل|البيت)|بناية|شقة)\s*[:#-]?\s*\d{1,4}(?!\d)/giu },
   { type: "address", regex: /(?<!\p{L})(?:(?:Address|כתובת|العنوان|عنوان)\s*:\s*|(?:حي|שכונת)\s+)[\p{L}]{2,24}(?:\s+[\p{L}]{2,24}){0,2}(?:\s+\d{1,4})?/giu },
+  { type: "address", regex: /(?<!\d)\d{1,4}\s+(?:رقم\s+(?:المنزل|البيت)|بناية|شقة|מספר\s+בית|דירה)(?!\p{L})/gu },
   { type: "school", regex: /\b(?!(?:I|My|Our|The|A|High|Middle|Elementary|This|Like|Love)\b)(?:[A-Z][\w'-]+\s+){1,3}(?:(?:High|Middle|Elementary)\s+)?(?:School|University|College|Academy)\b/g },
-  { type: "school", regex: /(?<!\p{L})(?:בית\s*ספר|ביה["״]ס|תיכון|חטיבת\s*ביניים|אוניברסיטת|מכללת|(?:ال)?(?:مدرسة|ثانوية|كلية|جامعة|ابتدائية|إعدادية))\s+(?!(?:שלי|הוא|היום|هي|جميلة|اليوم|غدا|الابتدائية|الثانوية|الإعدادية)(?!\p{L}))[\p{L}'׳-]{2,24}(?:\s+[\p{L}'׳-]{2,24}){0,2}/gu },
+  { type: "school", regex: /(?<!\p{L})(?:(?:مدرستي\s*[:：]\s+)?(?:ال)?مدرسة|בית\s*ספר|ביה["״]ס|תיכון|חטיבת\s*ביניים|אוניברסיטת|מכללת|(?:ال)?(?:ثانوية|كلية|جامعة|ابتدائية|إعدادية))\s+(?!(?:שלי|הוא|היום|هي|جميلة|ممتعة|رائعة|مفتوحة|مغلقة|اليوم|غدا|الابتدائية|الثانوية|الإعدادية)(?!\p{L}))[\p{L}'׳-]{2,24}(?:\s+[\p{L}'׳-]{2,24}){0,2}/gu },
   // Standalone sign captions only. A bare number or ordinary prose is not a sign.
   { type: "street_sign", regex: /^(?:(?:רחוב|רח['׳]|שדרות|שד['׳])(?:\s+[\p{Script=Hebrew}'׳-]{2,24}){1,3}|(?:شارع|طريق|جادة|الشارع)(?:\s+[\p{Script=Arabic}-]{2,24}){1,3}|(?!(?:The|A|My|This|Our|Mainly) )(?:(?:[A-Z][a-z'-]+|[A-Z]{2,}) ){1,3}(?:Street|Road|Avenue|STREET|ROAD|AVENUE))$/gu },
   { type: "house_number", regex: /^(?:Building\s+(?:No\.?|Number|#)|Unit\s*(?:No\.?|#)|בניין(?: מספר)?|מספר בניין|رقم المبنى|مبنى رقم)\s*[:#]?\s*\d{1,4}[a-z]?$/giu },
