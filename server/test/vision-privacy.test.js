@@ -78,6 +78,8 @@ for (const [name, flag, key, ...consent] of [
   ["missing key", "true", false, "true"],
   ["missing consent", "true", true],
   ["false consent", "true", true, "false"],
+  ["invalid consent", "true", true, "TRUE"],
+  ["duplicate true", "true", true, "true", "true"],
   ["duplicate consent", "true", true, "true", "false"],
 ]) {
   test(name, async () => {

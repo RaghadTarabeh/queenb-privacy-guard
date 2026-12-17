@@ -1,6 +1,8 @@
 // All calls to the server live here, so components never call fetch() directly.
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5000";
+
+export class ScanError extends Error {}
 
 // allowExternalAI: the user ticked "Deeper check with online AI" for THIS scan.
 // Only then may the server send the photo to OpenAI.
@@ -9,14 +11,29 @@ export async function scanImage(file, { allowExternalAI = false } = {}) {
   formData.append("image", file);
   if (allowExternalAI === true) formData.append("allowExternalAI", "true");
 
-  const res = await fetch(`${API_URL}/api/scans`, {
-    method: "POST",
-    body: formData,
-  });
-
-  const data = await res.json().catch(() => ({}));
+  let res;
+  try {
+    res = await fetch(`${API_URL}/api/scans`, { method: "POST", body: formData });
+  } catch {
+    throw new ScanError("Can't reach the scanner. Check your connection and try again.");
+  }
+  if (res.status === 413) throw new ScanError("Choose a photo smaller than 10 MB.");
+  if (res.status === 503) throw new ScanError("The scanner is busy. Try again shortly.");
+  let data;
+  try {
+    data = await res.json();
+  } catch (error) {
+    if (error instanceof TypeError) throw new ScanError("The connection was interrupted. Try again.");
+  }
   if (!res.ok) {
-    throw new Error(data.error || "The server did not respond. Is it running?");
+    if (res.status === 400 && ["The image could not be decoded.", "Only image files are allowed"].includes(data?.error)) {
+      throw new ScanError("This image could not be opened. Choose another photo.");
+    }
+    if (res.status === 504 && data?.error === "Detector timed out") {
+      throw new ScanError("The photo check took too long. Try again.");
+    }
+    if (res.status >= 500) throw new ScanError("The server couldn't finish the check. Try again later.");
+    throw new Error("Scan failed");
   }
   return data; // shape: see docs/API.md
 }

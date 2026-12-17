@@ -13,8 +13,9 @@ export function detectorWorker(open, { idleMs = 300000, timeoutMs = 60000 } = {}
   async function run(job) {
     clearTimeout(idle);
     let timer;
+    const timeout = Object.assign(new Error("Detector timed out"), { status: 504 });
     const deadline = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Detector timed out")), timeoutMs);
+      timer = setTimeout(() => reject(timeout), timeoutMs);
     });
     try {
       if (!worker) {
@@ -28,8 +29,9 @@ export function detectorWorker(open, { idleMs = 300000, timeoutMs = 60000 } = {}
         }
       }
       return await Promise.race([job(worker), deadline]);
-    } catch {
+    } catch (error) {
       await retire();
+      if (error === timeout) throw timeout;
       throw new Error("Local detector unavailable");
     } finally {
       clearTimeout(timer);

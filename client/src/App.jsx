@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import ImageUploader from "./components/ImageUploader.jsx";
 import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
-import { getServerInfo, scanImage } from "./api/scanApi.js";
+import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
 import { BLUR_LEVELS } from "./utils/blur.js";
 
 function createDetectedAreas(findings) {
@@ -33,6 +33,8 @@ export default function App() {
   }, []);
 
   async function handleSelect(file) {
+    const consent = visionAvailable && allowExternalAI;
+    setAllowExternalAI(false);
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     setImageUrl(URL.createObjectURL(file));
     setReport(null);
@@ -42,7 +44,7 @@ export default function App() {
     setLoading(true);
 
     try {
-      const nextReport = await scanImage(file, { allowExternalAI: visionAvailable && allowExternalAI });
+      const nextReport = await scanImage(file, { allowExternalAI: consent });
       if (!Array.isArray(nextReport?.findings) ||
           nextReport.findings.some(f => !f || typeof f !== "object" || Array.isArray(f))) {
         throw new Error("Invalid report");
@@ -50,8 +52,7 @@ export default function App() {
       setReport(nextReport);
       setAreas(createDetectedAreas(nextReport.findings));
     } catch (err) {
-      setError(err?.message === "The image could not be decoded."
-        ? "This image could not be opened. Choose another photo."
+      setError(err instanceof ScanError ? err.message
         : "We couldn't check this photo. Choose it again to retry.");
     } finally {
       setLoading(false);

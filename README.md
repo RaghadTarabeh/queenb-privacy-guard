@@ -29,32 +29,45 @@ Full details: [`docs/API.md`](docs/API.md) · Tasks: [`docs/TASKS.md`](docs/TASK
 ## Run it locally
 
 ### Quick way (recommended)
-First time only:
-```bash
-npm install
-npm run setup
-copy server\.env.example server\.env
-copy client\.env.example client\.env
+Use Node.js 26 (tested with 26.14.0, including the experimental module mocks in the tests).
+From the repository root on a fresh checkout, run these commands in PowerShell.
+
+```powershell
+npm.cmd ci
+npm.cmd ci --prefix server
+npm.cmd ci --prefix client
+npm.cmd run models:setup --prefix server
+Copy-Item server/.env.example server/.env
+Copy-Item client/.env.example client/.env
+npm.cmd test
+npm.cmd run dev
 ```
-Every time:
-```bash
-npm run dev
-```
-This starts the server and the client together in one terminal.
+
+On macOS or Linux use `npm` and `cp`. Skip the copy commands for existing configuration.
+For local scanning set `AI_PROVIDER=tesseract`, leave `MONGO_URI` and `OPENAI_API_KEY` empty
+and set `VISION_ENABLED=false` in server/.env. Without a provider the server returns demo results.
+The model command downloads and verifies the two local ONNX models. Missing models
+give incomplete people coverage. English, Hebrew and Arabic OCR data come from npm
+and are prepared in server/.tesseract-data on first use.
+
+Open http://localhost:5173 and check http://localhost:5000/api/health.
+Development restarts the backend on JavaScript edits under server/src.
+Restart manually after configuration or dependency changes.
 
 > Windows PowerShell error "running scripts is disabled"? Use `npm.cmd` instead of `npm`.
 
 ### Manual way
-You need [Node.js](https://nodejs.org) (LTS). Open **two terminals** in VS Code.
+Use [Node.js](https://nodejs.org) 26 as above. Open **two terminals** in VS Code.
 
 **Terminal 1: server**
 ```bash
 cd server
 npm install
+npm run models:setup
 cp .env.example .env      # Windows: copy .env.example .env
 npm run dev
 ```
-Check: http://localhost:5000/api/health → `{"status":"ok"}`
+Check: http://localhost:5000/api/health → `{"status":"ok","visionAvailable":false}`
 
 **Terminal 2: client**
 ```bash

@@ -14,10 +14,10 @@ export default function ImageUploader({
   return (
     <div className="uploader-wrap">
       <label className={`uploader ${disabled ? "disabled" : ""}`}>
-        <input type="file" accept="image/*" onChange={handleChange} disabled={disabled} hidden />
+        <input type="file" accept="image/*" onChange={handleChange} disabled={disabled} />
         <span className="uploader-icon">📷</span>
         <span>Choose a photo to check</span>
-        <small>We never save your photo</small>
+        <small>Our server checks your photo in memory. It may save a summary without the photo.</small>
       </label>
 
       {/* Shown only when the server has the online check turned on.
@@ -33,8 +33,7 @@ export default function ImageUploader({
           <span>
             <strong>Deeper check with online AI</strong>
             <small>
-              Also finds passports, ID cards, tickets and more. Your photo is sent to OpenAI,
-              which may keep it for up to 30 days for safety checks.
+              Send only the next photo to OpenAI to check for things like IDs and tickets. OpenAI may keep a copy.
             </small>
           </span>
         </label>
