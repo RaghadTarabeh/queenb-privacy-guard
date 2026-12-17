@@ -11,6 +11,7 @@
   --popover-border: #c39bd3;
   --popover-shadow: rgba(45, 27, 54, 0.22);
   --focus: #6c3483;
+  --surface: #fff;
 }
 
 * { box-sizing: border-box; }
@@ -83,18 +84,36 @@ header p { margin: 4px 0 14px; color: var(--muted); }
 
 .hint { font-size: 12px; color: var(--muted); }
 
-.actions { display: flex; gap: 8px; }
+.actions {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) max-content minmax(max-content, 1.6fr);
+  gap: 8px;
+  align-items: stretch;
+}
 button {
   flex: 1;
-  padding: 9px;
-  border: 1px solid #c39bd3;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--popover-border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
+  color: var(--text);
   font: inherit;
   cursor: pointer;
 }
-button.primary { background: var(--purple); border-color: var(--purple); color: #fff; }
+button.primary { background: var(--purple); border-color: var(--purple); color: var(--surface); }
+button.secondary { background: var(--surface); color: var(--purple); }
+button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 button:disabled { opacity: 0.5; cursor: default; }
+.actions > button,
+.download-action > button { width: 100%; white-space: nowrap; }
+.download-action { display: flex; flex-direction: column; gap: 4px; }
+.no-areas { margin: 0; color: var(--muted); font-size: 12px; text-align: center; }
+
+@media (max-width: 380px) {
+  .actions { grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1.6fr); }
+  .actions .clear-all { grid-column: 1 / -1; }
+}
 
 /* Consent for the online AI check */
 .uploader-wrap { display: flex; flex-direction: column; gap: 8px; }

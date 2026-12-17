@@ -31,7 +31,14 @@ function createManualArea(box, id) {
   };
 }
 
-export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, canUndo }) {
+export default function ImagePreview({
+  imageUrl,
+  areas,
+  onAreasChange,
+  onUndo,
+  onClearAll,
+  canUndo,
+}) {
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
   const canvasWrapRef = useRef(null);
@@ -141,9 +148,24 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
         <button type="button" onClick={onUndo} disabled={!canUndo}>
           Undo
         </button>
-        <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
-          Download safe photo
+        <button
+          type="button"
+          className="secondary clear-all"
+          onClick={() => {
+            activeTriggerRef.current = null;
+            closePopover();
+            onClearAll();
+          }}
+          disabled={!areas.length}
+        >
+          Clear all
         </button>
+        <div className="download-action">
+          {!areas.length && <p className="no-areas">No areas are hidden</p>}
+          <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
+            Download safe photo
+          </button>
+        </div>
       </div>
     </div>
   );
