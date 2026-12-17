@@ -59,12 +59,14 @@ const readers = Object.entries(PASSES).map(([pass, languages]) => ({
 export async function ocrAnalyze(buffer) {
   // Upscale only small crops. Use actual output dimensions after EXIF rotation.
   const input = sharp(buffer);
-  const { width, height } = await input.metadata();
+  const { width, height, hasAlpha } = await input.metadata();
   const side = Math.max(width, height);
   const target = side <= 480 ? side * 2 : MAX_SIDE;
-  const { data: image, info } = await input.rotate()
+  const prepared = input.rotate()
     .resize({ width: target, height: target, fit: "inside", withoutEnlargement: side > 480 })
-    .grayscale().png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
+    .grayscale();
+  if (!hasAlpha) prepared.toColourspace("b-w");
+  const { data: image, info } = await prepared.png({ compressionLevel: 1 }).toBuffer({ resolveWithObject: true });
 
   const findings = [];
   // Scan-scoped evidence only. Never attach recognized strings to API objects.
@@ -164,10 +166,12 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
 }
 
 async function retryEmpty(image, size, findings, evidence) {
-  const start = performance.now();
-  for (const {scale,...rect} of await textBands(image)) {
-    if (performance.now()-start > 650) break;
-    const crop = await sharp(image).extract(rect).resize(rect.width*scale).png().toBuffer();
+  // textBands caps work at two crops of <=440k output pixels each. Queue
+  // delay must not silently suppress the second band.
+  const frame = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+  for (const {scale,...rect} of textBands(frame)) {
+    const crop = await sharp(frame.data, { raw: frame.info }).extract(rect)
+      .resize(rect.width*scale).png({ compressionLevel: 1 }).toBuffer();
     const {data} = await readers[1].use(w => w.recognize(crop,
       {tessedit_pageseg_mode:"7"}, {blocks:true}));
     const matches = locateLines(linesOf(data), {width:rect.width*scale,height:rect.height*scale}, evidence);
@@ -181,6 +185,7 @@ async function retryEmpty(image, size, findings, evidence) {
 // complete match at the normal confidence on the second reading.
 async function retryLines(passes, findings, image, size, evidence) {
   let budget = 3;
+  const attempted = new Set();
   const start = performance.now();
   for (const [i, { use, pass }] of readers.entries()) {
     for (const line of linesOf(passes[i].value.data)) {
@@ -195,8 +200,11 @@ async function retryLines(passes, findings, image, size, evidence) {
       const width = Math.min(size.width, x1 + 12) - left;
       const height = Math.min(size.height, y1 + 12) - top;
       if (width > 1200 || height > 180) continue;
+      const key = JSON.stringify([pass,left,top,width,height,line.baseline]);
+      if (attempted.has(key)) continue;
+      attempted.add(key);
       const crop = await sharp(image).extract({ left, top, width, height })
-        .resize(width * 2).png().toBuffer();
+        .resize(width * 2).png({ compressionLevel: 1 }).toBuffer();
       const { data } = await use(worker => worker.recognize(crop,
         { tessedit_pageseg_mode: "7" }, { blocks: true }));
       const matches = locateLines(linesOf(data), { width: width * 2, height: height * 2 }, evidence);

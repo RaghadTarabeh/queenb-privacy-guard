@@ -17,7 +17,8 @@ export function readBarcodes(bytes, options) {
     const cancel = new AbortController();
     const { signal } = cancel;
     try {
-      worker.postMessage({ bytes, options }, [bytes.buffer]);
+      worker.ref();
+      worker.postMessage({ bytes, options }, [(bytes.data ?? bytes).buffer]);
       const [result] = await Promise.race([
         once(worker, "message", { signal }),
         once(worker, "exit", { signal }).then(() => { throw Error("Reader exited"); }),
@@ -26,6 +27,8 @@ export function readBarcodes(bytes, options) {
       return result;
     } finally {
       cancel.abort();
+      // Only an in-flight read should keep a CLI or test process alive.
+      worker.unref();
     }
   });
 }

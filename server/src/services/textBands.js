@@ -1,15 +1,13 @@
-﻿import sharp from "sharp";
-
 // When both readers saw only whitespace or a clock, look for short bands
 // of repeated horizontal intensity changes. Ignore broad fills and rules.
-export async function textBands(image) {
-  const {data,info:{width,height}} = await sharp(image).grayscale().raw().toBuffer({resolveWithObject:true});
+export function textBands({data,info:{width,height,channels}}) {
   const bands = [];
   let band;
   for (let y=0; y<height; y++) {
     let edges=0, first=width, last=0;
-    for (let x=1, i=y*width+1; x<width; x++,i++) {
-      if (Math.abs(data[i]-data[i-1]) < 28) continue;
+    // Prepared grayscale may have replicated RGB channels and alpha.
+    for (let x=1, i=(y*width+1)*channels; x<width; x++,i+=channels) {
+      if (Math.abs(data[i]-data[i-channels]) < 28) continue;
       if (++edges===2) first=x;
       last=x;
     }

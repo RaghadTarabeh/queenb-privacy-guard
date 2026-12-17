@@ -49,7 +49,8 @@ async function main() {
       if(!res.ok) throw Error("HTTP "+res.status);
       const report=await res.json();
       const total=performance.now()-start;
-      if(i>=0) samples.push({name,total,ocrMs,retries:calls-2,retryMs,types:report.findings.map(f=>f.type)});
+      if(i>=0) samples.push({name,total,ocrMs,retries:calls-2,retryMs,
+        rssMiB:process.memoryUsage().rss/1048576,types:report.findings.map(f=>f.type)});
     }
   }
   console.log(JSON.stringify({initialized,peakMiB:process.resourceUsage().maxRSS/1024,samples}));
