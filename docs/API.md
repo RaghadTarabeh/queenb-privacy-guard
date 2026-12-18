@@ -61,6 +61,8 @@ Send one image, get back the privacy report.
 ```
 
 ### Field notes
+- Optional online Vision receives a resized image only when enabled and approved for that scan. A visible code can still appear in those pixels. The local decoder does not send Vision its decoded payload.
+- The local barcode reader classifies decoded data inside its worker. Code findings (including personal data categories such as `email`) contain only `type`, `source` (`image`), generic `label`, `severity`, `tip`, `confidence` and normalized `box`. No decoded or masked `text`, hostname, itinerary, preview or comparison key is returned. Visible OCR text is processed separately. Only category names and overall risk are eligible for the anonymous scan summary.
 - `riskLevel`: `"safe" | "low" | "medium" | "high"`, the highest severity found.
 - `source`: `"metadata"` (hidden data in the file) or `"image"` (seen in the picture by AI).
 - `box`: only for `source: "image"`. **Relative** to the image size (0 to 1), so it works at any display size.
