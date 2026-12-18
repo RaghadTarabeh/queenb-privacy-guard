@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ImageUploader from "./components/ImageUploader.jsx";
 import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
+import SettingsPanel from "./components/SettingsPanel.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
 import { BLUR_LEVELS } from "./utils/blur.js";
+import { loadSettings, saveSettings } from "./utils/settings.js";
 
 function createDetectedAreas(findings) {
   return findings
@@ -26,10 +28,40 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
   const [allowExternalAI, setAllowExternalAI] = useState(false); // off until the user ticks it
+  const [settings, setSettings] = useState(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const settingsButtonRef = useRef(null);
+  const savedNoteRef = useRef(null);
+  const savedNoteTimerRef = useRef(null);
 
   // Ask the server once whether the online AI check is offered
   useEffect(() => {
     getServerInfo().then((info) => setVisionAvailable(info.visionAvailable));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadSettings().then((loadedSettings) => {
+      if (active) setSettings(loadedSettings);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
+
+  const handleSettingsSave = useCallback(async (draft) => {
+    const savedSettings = await saveSettings(draft);
+    setSettings(savedSettings);
+    setIsSettingsOpen(false);
+
+    const note = savedNoteRef.current;
+    if (note) {
+      clearTimeout(savedNoteTimerRef.current);
+      note.classList.add("is-visible");
+      savedNoteTimerRef.current = setTimeout(() => note.classList.remove("is-visible"), 1500);
+    }
   }, []);
 
   async function handleSelect(file) {
@@ -78,10 +110,39 @@ export default function App() {
 
   return (
     <main className={report ? "app has-results" : "app"}>
-      <header>
-        <h1>👑 QueenB Privacy Guard</h1>
-        <p>Check your photo before you post it</p>
+      <header className="app-header">
+        <div className="app-header-title">
+          <h1>👑 QueenB Privacy Guard</h1>
+          <p>Check your photo before you post it</p>
+        </div>
+        <div className="settings-action">
+          <button
+            ref={settingsButtonRef}
+            className="settings-trigger"
+            type="button"
+            aria-label="Settings"
+            aria-expanded={isSettingsOpen}
+            aria-controls="settings-panel"
+            disabled={!settings}
+            onClick={() => setIsSettingsOpen((open) => !open)}
+          >
+            <span aria-hidden="true">⚙</span>
+          </button>
+          <span ref={savedNoteRef} className="settings-saved-note" role="status" aria-live="polite">
+            Saved
+          </span>
+        </div>
       </header>
+
+      {settings && (
+        <SettingsPanel
+          settings={settings}
+          isOpen={isSettingsOpen}
+          onSave={handleSettingsSave}
+          onClose={closeSettings}
+          triggerRef={settingsButtonRef}
+        />
+      )}
 
       <ImageUploader
         onSelect={handleSelect}
