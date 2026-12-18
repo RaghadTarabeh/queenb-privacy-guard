@@ -1,5 +1,6 @@
 import { textBands } from "./textBands.js";
 import { readDigitGroups } from "./digitShapes.js";
+import { phoneBands, trimPhonePadding } from "./phoneBands.js";
 // Reads the text inside a photo (OCR) with Tesseract.js, then runs our text rules on it.
 // Everything runs on OUR server: the photo is never sent to another company.
 
@@ -110,15 +111,56 @@ export async function ocrAnalyze(buffer) {
       findings.push(...locateLines(linesOf(data), retry.info, evidence));
     }
   }
-  if (!findings.length && passes.every(p => /^(?:\d{1,2}:\d{2})?$/.test(p.value.data.text.trim()))) {
+  const empty = !findings.length && passes.every(p => /^(?:\d{1,2}:\d{2})?$/.test(p.value.data.text.trim()));
+  if (empty) {
     await retryEmpty(image, info, findings, evidence);
   }
   await retryLines(passes, findings, image, info, evidence);
   await recoverDigits(passes[1].value.data, image, info, findings, evidence);
+  // A blank frame already spent its two band retries above.
+  if (!empty) await retryPhones(image, info, findings, evidence, passes);
   const excluded = excludedNumbers(passes[1].value.data, info);
   const kept = findings.filter(f => !excluded.some(e => e.confidence > f.confidence &&
     e.digits === evidence.get(f) && iou(e.box, f.box) >= 0.8));
   return removeDuplicates(kept, evidence);
+}
+
+async function retryPhones(image, size, findings, evidence, passes) {
+  const {width,height}=size;
+  if(width*height>1500000)return;
+  const lines = passes.flatMap(p=>linesOf(p.value.data));
+  const prose=lines.filter(l=>l.confidence>=MIN_CONFIDENCE &&
+    ((/\p{L}{3}/u.test(l.text)&&!/\p{Nd}/u.test(l.text)) ||
+    /^\s*\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\s*$/.test(l.text))).map(l=>normalizedBox(l.words||[],size));
+  // A tight crop must not remove an order/product label that disqualifies a number.
+  const excluded = lines.filter(l=>unrelatedNumberPrefix(normalizeText(l.text).split(/\d/)[0]))
+    .map(l=>normalizedBox(l.words||[],size));
+  const pixels=await sharp(image).removeAlpha().grayscale().raw().toBuffer();
+  for(const f of findings)if(f.type==="phone")trimPhonePadding(f.box,pixels,size);
+  let budget=2;
+  for(const rect of phoneBands(pixels,width,height)){
+    const {left,top,width:w,height:h}=rect;
+    const box={x:left/width,y:top/height,width:w/width,height:h/height};
+    if(findings.some(f=>iou(f.box,box)>.15)||excluded.some(b=>iou(b,box)>.1))continue;
+    if(prose.some(b=>iou(b,box)>.2))continue;
+    if(!budget--)break;
+    const glyphs=await readDigitGroups(image,size,{x0:left,y0:top,x1:left+w,y1:top+h},{arabicPhone:true,pixels});
+    if(glyphs && findSensitiveText(glyphs.digits).some(m=>m.type==="phone"&&m.text===glyphs.digits)){
+      const phone={type:"phone",text:maskText("phone"),box:normalizedBox([{bbox:glyphs.bbox}],size),
+        confidence:glyphs.similarity};
+      evidence.set(phone,glyphs.digits);
+      findings.push(phone);
+      continue;
+    }
+    const scale=Math.min(4,Math.max(2,Math.round(52/h)));
+    const crop=await sharp(pixels,{raw:{width,height,channels:1}}).extract(rect)
+      .resize(w*scale).normalise().png({compressionLevel:1}).toBuffer();
+    const {data}=await readers[0].use(worker=>worker.recognize(crop,
+      {tessedit_pageseg_mode:"7"},{blocks:true}));
+    for(const match of locateLines(linesOf(data),{width:w*scale,height:h*scale},evidence)){
+      if(match.type==="phone"&&projectCrop(match,rect,size,scale))findings.push(match);
+    }
+  }
 }
 
 function linesOf(data) {
