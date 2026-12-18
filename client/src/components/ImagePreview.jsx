@@ -31,7 +31,14 @@ function createManualArea(box, id) {
   };
 }
 
-export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, canUndo }) {
+export default function ImagePreview({
+  imageUrl,
+  areas,
+  onAreasChange,
+  onUndo,
+  onClearAll,
+  canUndo,
+}) {
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
   const canvasWrapRef = useRef(null);
@@ -135,11 +142,27 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
         )}
       </div>
 
-      <p className="hint">Click a frame to choose its blur level. Drag on the photo to add an area.</p>
+      <p className="hint">
+        {areas.length
+          ? "Click a frame to choose its blur level. Drag on the photo to add an area."
+          : "No areas are hidden. Drag on the photo to add one."}
+      </p>
 
       <div className="actions">
-        <button type="button" onClick={onUndo} disabled={!canUndo}>
+        <button type="button" className="secondary" onClick={onUndo} disabled={!canUndo}>
           Undo
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            activeTriggerRef.current = null;
+            closePopover();
+            onClearAll();
+          }}
+          disabled={!areas.length}
+        >
+          Clear all
         </button>
         <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
           Download safe photo

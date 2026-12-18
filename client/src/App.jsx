@@ -70,6 +70,12 @@ export default function App() {
     setHistory((prev) => prev.slice(0, -1));
   }
 
+  function clearAll() {
+    if (!areas.length) return;
+    setHistory((prev) => [...prev, areas]);
+    setAreas([]);
+  }
+
   return (
     <main className={report ? "app has-results" : "app"}>
       <header>
@@ -94,6 +100,7 @@ export default function App() {
             areas={areas}
             onAreasChange={updateAreas}
             onUndo={undo}
+            onClearAll={clearAll}
             canUndo={history.length > 0}
           />
         </div>
