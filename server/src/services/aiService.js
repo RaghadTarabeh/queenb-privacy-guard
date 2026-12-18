@@ -24,6 +24,7 @@ let activeScans = 0;
 export async function analyzeImage(buffer, mimeType, allowExternalAI = false, coverage = {}) {
   switch (PROVIDER) {
     case "mock":
+      if (allowExternalAI === true) coverage.vision = "skipped";
       return mockAnalyze();
     case "tesseract": {
       // People detection always stays local, independent of Vision consent.
@@ -40,7 +41,7 @@ export async function analyzeImage(buffer, mimeType, allowExternalAI = false, co
         const results = await Promise.allSettled([
           ocrAnalyze(buffer),
           barcodeAnalyze(buffer),
-          visionAnalyze(buffer, allowExternalAI),
+          visionAnalyze(buffer, allowExternalAI, coverage),
           detectPeople(buffer).catch(() => ({ findings: [], coverage: { face: "failed", person: "failed" } })),
         ]);
         const failure = results.find(r => r.status === "rejected");

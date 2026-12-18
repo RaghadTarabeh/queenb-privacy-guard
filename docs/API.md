@@ -61,6 +61,7 @@ Send one image, get back the privacy report.
 ```
 
 ### Field notes
+- Only a single multipart `allowExternalAI=true` requests the online check. For these requests, `metadata.coverage.vision` is `"ok"` for a completed valid check (including zero results), `"skipped"` when unavailable, or `"failed"` for an execution or response error. A partly invalid list can still yield valid findings with `"failed"` coverage. Local-only responses omit this field. If requested, any status other than `"ok"` (including missing coverage on older servers) means the check is unconfirmed. Show an incomplete warning even if `riskLevel` is `"safe"`. Vision status adds no findings or risk points and is not stored.
 - Optional online Vision receives a resized image only when enabled and approved for that scan. A visible code can still appear in those pixels. The local decoder does not send Vision its decoded payload.
 - The local barcode reader classifies decoded data inside its worker. Code findings (including personal data categories such as `email`) contain only `type`, `source` (`image`), generic `label`, `severity`, `tip`, `confidence` and normalized `box`. No decoded or masked `text`, hostname, itinerary, preview or comparison key is returned. Visible OCR text is processed separately. Only category names and overall risk are eligible for the anonymous scan summary.
 - `riskLevel`: `"safe" | "low" | "medium" | "high"`, the highest severity found.

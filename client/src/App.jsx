@@ -49,7 +49,8 @@ export default function App() {
           nextReport.findings.some(f => !f || typeof f !== "object" || Array.isArray(f))) {
         throw new Error("Invalid report");
       }
-      setReport(nextReport);
+      // Keep the request flag with this result, independent of the next checkbox.
+      setReport({ ...nextReport, visionRequested: consent });
       setAreas(createDetectedAreas(nextReport.findings));
     } catch (err) {
       setError(err instanceof ScanError ? err.message
