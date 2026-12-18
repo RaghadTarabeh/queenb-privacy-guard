@@ -142,15 +142,19 @@ export default function ImagePreview({
         )}
       </div>
 
-      <p className="hint">Click a frame to choose its blur level. Drag on the photo to add an area.</p>
+      <p className="hint">
+        {areas.length
+          ? "Click a frame to choose its blur level. Drag on the photo to add an area."
+          : "No areas are hidden. Drag on the photo to add one."}
+      </p>
 
       <div className="actions">
-        <button type="button" onClick={onUndo} disabled={!canUndo}>
+        <button type="button" className="secondary" onClick={onUndo} disabled={!canUndo}>
           Undo
         </button>
         <button
           type="button"
-          className="secondary clear-all"
+          className="secondary"
           onClick={() => {
             activeTriggerRef.current = null;
             closePopover();
@@ -160,12 +164,9 @@ export default function ImagePreview({
         >
           Clear all
         </button>
-        <div className="download-action">
-          {!areas.length && <p className="no-areas">No areas are hidden</p>}
-          <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
-            Download safe photo
-          </button>
-        </div>
+        <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
+          Download safe photo
+        </button>
       </div>
     </div>
   );
