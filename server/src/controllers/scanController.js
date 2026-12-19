@@ -16,12 +16,15 @@ export async function createScan(req, res, next) {
 
     // 1. Hidden data inside the file (GPS, device, date)
     const metadata = await readMetadata(buffer);
+    if (res.destroyed) return;
 
     // 2. Things that can be SEEN in the image (AI)
     // Multer returns strings for single fields and arrays for duplicates.
     const allowExternalAI = req.body?.allowExternalAI === "true";
     const coverage = {};
     const aiFindings = await analyzeImage(buffer, req.file.mimetype, allowExternalAI, coverage);
+    // Finish in-flight detector cleanup, but don't start storage after disconnect.
+    if (res.destroyed) return;
     const { face, person, vision } = coverage;
     if (face) metadata.peopleDetection = { face, person };
     if (allowExternalAI) {
@@ -37,7 +40,9 @@ export async function createScan(req, res, next) {
 
     res.json(report);
   } catch (err) {
-    if (/^Input buffer (?:contains unsupported image format|has corrupt header|is empty)/i.test(err?.message || "")) {
+    const message = err?.message || "";
+    if (/^Input buffer (?:contains unsupported image format|has corrupt header|is empty)/i.test(message) ||
+        /^(?:vipspng: libpng read error|VipsJpeg: premature end of JPEG image|source: bad seek to \d+)/i.test(message)) {
       return res.status(400).json({ error: "The image could not be decoded." });
     }
     next(err);

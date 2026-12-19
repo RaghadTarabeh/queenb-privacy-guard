@@ -45,10 +45,6 @@ export default function App() {
 
     try {
       const nextReport = await scanImage(file, { allowExternalAI: consent });
-      if (!Array.isArray(nextReport?.findings) ||
-          nextReport.findings.some(f => !f || typeof f !== "object" || Array.isArray(f))) {
-        throw new Error("Invalid report");
-      }
       // Keep the request flag with this result, independent of the next checkbox.
       setReport({ ...nextReport, visionRequested: consent });
       setAreas(createDetectedAreas(nextReport.findings));

@@ -7,7 +7,7 @@ test("failed health check hides online AI and only explicit true sends consent",
   t.mock.method(globalThis, "fetch", async (url, options) => {
     if (url.endsWith("/health")) throw Error("offline");
     sent.push(options.body.getAll("allowExternalAI"));
-    return Response.json({ findings: [] });
+    return Response.json({ riskLevel: "safe", findings: [], metadata: {} });
   });
   assert.deepEqual(await getServerInfo(), { visionAvailable: false });
   const file = new Blob(["synthetic"]);
@@ -16,6 +16,21 @@ test("failed health check hides online AI and only explicit true sends consent",
   await scanImage(file);
   await scanImage(file, { allowExternalAI: "true" });
   assert.deepEqual(sent, [[], ["true"], [], []]);
+});
+
+test("malformed successes cannot display a safe report or invalid blur areas", async t => {
+  const valid = { riskLevel: "safe", findings: [], metadata: {} };
+  const hit = { type: "phone", severity: "high", label: "Phone", source: "image", tip: "Hide" };
+  let reply;
+  t.mock.method(globalThis, "fetch", async () => Response.json(reply));
+  for (reply of [{ ...valid, error: "private" }, { ...valid, riskLevel: "unknown" },
+    { ...valid, metadata: null }, { ...valid, findings: [hit] },
+    { ...valid, riskLevel: "high", findings: [{ ...hit, confidence: null }] },
+    { ...valid, riskLevel: "high", findings: [{ ...hit, box: { x: 1, y: 0, width: .2, height: .2 } }] }]) {
+    await assert.rejects(scanImage(new Blob()), ScanError);
+  }
+  reply = valid;
+  assert.deepEqual(await scanImage(new Blob()), valid);
 });
 
 test("scan errors show only safe messages", async t => {

@@ -18,8 +18,8 @@ export async function readMetadata(buffer) {
     if (data.DateTimeOriginal) {
       result.takenAt = new Date(data.DateTimeOriginal).toISOString();
     }
-  } catch (err) {
-    console.warn("Could not read metadata:", err.message);
+  } catch {
+    console.warn("Could not read image metadata.");
   }
 
   return result;

@@ -40,7 +40,7 @@ Only after the user opts in for that image, add `-F "allowExternalAI=true"` to t
 
 - The server reads file metadata in both modes. With `AI_PROVIDER=tesseract`, English, Hebrew and Arabic OCR, barcode/QR decoding and face/person detection run locally on the server. A phone number can be detected without Vision.
 - With explicit consent and server-side Vision enabled and configured, the real pipeline can send an oriented, resized JPEG to OpenAI. The image can still show a readable code or other private information. The local barcode decoder does not send its decoded payload to Vision. The request sets `store: false`. Do not promise that external processing has no retention.
-- With `AI_PROVIDER=mock` (also the default when unset or empty), image analysis returns two fixed demo findings. Real file metadata can still add findings. Mock mode does not run the local image detectors or call Vision. A requested online check is marked `skipped`.
+- With `AI_PROVIDER=mock` (also the default when unset or empty), the server decodes the upload before returning two fixed demo findings. Real file metadata can still add findings. Mock mode does not run the local image detectors or call Vision. A requested online check is marked `skipped`.
 
 ### Response
 
@@ -154,11 +154,11 @@ The scan controller and error middleware return JSON with a single `error` strin
 | --- | --- | --- |
 | 400 | `No image was sent. Use the field name 'image'.` | The controller received no file. |
 | 400 | `Only image files are allowed` | The declared file MIME type did not start with `image/`. |
-| 400 | `The image could not be decoded.` | The decoder reported an unsupported image format, corrupt header or empty input matching the controller's error check. Only `AI_PROVIDER=tesseract` decodes the image. In mock mode an undecodable image can still return 200 with demo findings. |
-| 400 | `Invalid request` | Other errors carrying status 400, such as malformed JSON sent instead of multipart. |
+| 400 | `The image could not be decoded.` | Recognized decoder errors in either mode, including unsupported content, corrupt headers, empty files and some truncated images. |
+| 400 | `Invalid request` | Unexpected file field, multiple files, missing multipart boundary, malformed multipart header, premature end of form or malformed JSON. |
 | 413 | `File too large` | File exceeds 10 MiB or the request parser returns 413. |
 | 415 | `Something went wrong on the server` | For example, an unsupported JSON charset rejected by Express before the scan route. |
-| 500 | `Something went wrong on the server` | Unclassified errors, including unexpected file field names, multiple files or a missing multipart boundary in the current upload middleware, a failed local detector worker, or an unknown `AI_PROVIDER` value. |
+| 500 | `Something went wrong on the server` | Unclassified errors, including a failed OCR or barcode worker or an unknown `AI_PROVIDER` value. |
 | 503 | `Scanner busy. Please retry.` | Scan capacity or a local worker queue is full. Retry later. |
 | 504 | `Detector timed out` | A local detector worker deadline reached the error handler. |
 
@@ -169,6 +169,8 @@ Other middleware statuses without a specific message use `Something went wrong o
 When MongoDB is connected, the server attempts an anonymous write of `riskLevel` and distinct allowlisted `findingTypes` only. An empty findings list produces `[]`. The model adds its own ID, timestamps and version. The write excludes photos, boxes, metadata values, OCR text, decoded codes, Vision responses and technical coverage details. The category `gps` indicates presence only. A standalone people warning can contribute `other`.
 
 The active report remains available when storage is offline or fails. The server waits up to 2.5 seconds for the write. A late write may succeed without a returned `scanId`. A stored summary cannot establish whether all detectors completed.
+
+If the server observes a client disconnect during detection, it lets the running checks settle and skips the summary write. Disconnecting cannot undo a write that already started.
 
 **200 OK** on this branch, which has no authentication middleware supplying a trusted owner:
 
