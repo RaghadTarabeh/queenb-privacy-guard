@@ -86,8 +86,10 @@ export default function ImagePreview({
 
   function selectLevel(level) {
     if (!openArea) return;
-    if (openArea.level !== level) {
-      onAreasChange(areas.map((area) => (area.id === openArea.id ? { ...area, level } : area)));
+    if (openArea.level !== level || openArea.blurred === false) {
+      onAreasChange(areas.map((area) => (
+        area.id === openArea.id ? { ...area, level, blurred: true } : area
+      )));
     }
     closePopover(true);
   }
@@ -113,7 +115,7 @@ export default function ImagePreview({
         {areas.map((area) => (
           <button
             key={area.id}
-            className={`box${openAreaId === area.id ? " is-selected" : ""}`}
+            className={`box${area.blurred === false ? " is-marked" : ""}${openAreaId === area.id ? " is-selected" : ""}`}
             style={{
               left: `${area.box.x * 100}%`,
               top: `${area.box.y * 100}%`,
@@ -121,7 +123,7 @@ export default function ImagePreview({
               height: `${area.box.height * 100}%`,
             }}
             type="button"
-            aria-label={`${area.type}: ${area.level} blur. Click to change.`}
+            aria-label={`${area.type}: ${area.blurred === false ? "marked but not blurred" : `${area.level} blur`}. Click to change.`}
             aria-controls="blur-popover"
             aria-expanded={openAreaId === area.id}
             onClick={(event) => {

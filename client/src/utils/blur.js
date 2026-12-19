@@ -32,6 +32,7 @@ export function drawWithBlur(canvas, image, areas) {
   let source = ctx.getImageData(0, 0, canvas.width, canvas.height);
 
   for (const area of pixelAreas) {
+    if (area.blurred === false) continue;
     const blurSize = BLUR_SIZES[area.level] ?? BLUR_SIZES[BLUR_LEVELS.SOLID];
     for (let pass = 0; pass < BLUR_PASSES; pass++) {
       const output = ctx.createImageData(canvas.width, canvas.height);
@@ -48,6 +49,7 @@ function toPixelArea(area, canvas) {
   const level = VALID_LEVELS.includes(area.level) ? area.level : BLUR_LEVELS.SOLID;
   return {
     level,
+    blurred: area.blurred,
     box: {
       x: Math.round(area.box.x * canvas.width),
       y: Math.round(area.box.y * canvas.height),

@@ -4,18 +4,23 @@ import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
 import SettingsPanel from "./components/SettingsPanel.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
-import { BLUR_LEVELS } from "./utils/blur.js";
-import { loadSettings, saveSettings } from "./utils/settings.js";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.js";
 
-function createDetectedAreas(findings) {
+function createDetectedAreas(
+  findings,
+  level = DEFAULT_SETTINGS.defaultLevel,
+  skipTypes = DEFAULT_SETTINGS.skipTypes,
+) {
   return findings
     .filter((finding) => finding.box)
     .map((finding, index) => ({
       id: `auto-${index}`,
       box: finding.box,
       type: finding.label || "Sensitive area",
+      findingType: finding.type,
       source: "auto",
-      level: BLUR_LEVELS.SOLID,
+      level,
+      blurred: !skipTypes.includes(finding.type),
     }));
 }
 
@@ -82,7 +87,13 @@ export default function App() {
         throw new Error("Invalid report");
       }
       setReport(nextReport);
-      setAreas(createDetectedAreas(nextReport.findings));
+      setAreas(createDetectedAreas(
+        nextReport.findings,
+        settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel,
+        Array.isArray(settings?.skipTypes)
+          ? settings.skipTypes
+          : DEFAULT_SETTINGS.skipTypes,
+      ));
     } catch (err) {
       setError(err instanceof ScanError ? err.message
         : "We couldn't check this photo. Choose it again to retry.");
