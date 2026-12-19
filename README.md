@@ -24,7 +24,7 @@ React (client)  ──POST /api/scans (image)──▶  Express (server)
 React  ◀──── report (JSON) ───────────────────┘
        → shows warnings, marks areas, blurs, downloads a safe copy
 ```
-Full details: [`docs/API.md`](docs/API.md) · Tasks: [`docs/TASKS.md`](docs/TASKS.md)
+Full details: [`docs/API.md`](docs/API.md) · Privacy: [`docs/PRIVACY.md`](docs/PRIVACY.md) · Tasks: [`docs/TASKS.md`](docs/TASKS.md)
 
 ## Run it locally
 

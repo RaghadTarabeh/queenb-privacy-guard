@@ -28,14 +28,15 @@ function validReport(report) {
 
 // allowExternalAI: the user ticked "Deeper check with online AI" for THIS scan.
 // Only then may the server send the photo to OpenAI.
-export async function scanImage(file, { allowExternalAI = false } = {}) {
+// signal: cancels this request when the user chooses another photo.
+export async function scanImage(file, { allowExternalAI = false, signal } = {}) {
   const formData = new FormData();
   formData.append("image", file);
   if (allowExternalAI === true) formData.append("allowExternalAI", "true");
 
   let res;
   try {
-    res = await fetch(`${API_URL}/api/scans`, { method: "POST", body: formData });
+    res = await fetch(`${API_URL}/api/scans`, { method: "POST", body: formData, signal });
   } catch {
     throw new ScanError("Can't reach the scanner. Check your connection and try again.");
   }

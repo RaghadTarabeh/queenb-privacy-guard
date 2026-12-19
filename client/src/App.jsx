@@ -4,6 +4,7 @@ import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
 import { BLUR_LEVELS } from "./utils/blur.js";
+import { latestScan } from "./utils/latestScan.js";
 
 function createDetectedAreas(findings) {
   return findings
@@ -26,6 +27,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
   const [allowExternalAI, setAllowExternalAI] = useState(false); // off until the user ticks it
+  const [nextScan] = useState(latestScan);
 
   // Ask the server once whether the online AI check is offered
   useEffect(() => {
@@ -34,6 +36,7 @@ export default function App() {
 
   async function handleSelect(file) {
     const consent = visionAvailable && allowExternalAI;
+    const scan = nextScan();
     setAllowExternalAI(false);
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     setImageUrl(URL.createObjectURL(file));
@@ -44,15 +47,18 @@ export default function App() {
     setLoading(true);
 
     try {
-      const nextReport = await scanImage(file, { allowExternalAI: consent });
+      const nextReport = await scanImage(file, { allowExternalAI: consent, signal: scan.signal });
+      // A newer photo was chosen meanwhile: never show this result on it.
+      if (!scan.isCurrent()) return;
       // Keep the request flag with this result, independent of the next checkbox.
       setReport({ ...nextReport, visionRequested: consent });
       setAreas(createDetectedAreas(nextReport.findings));
     } catch (err) {
+      if (!scan.isCurrent()) return;
       setError(err instanceof ScanError ? err.message
         : "We couldn't check this photo. Choose it again to retry.");
     } finally {
-      setLoading(false);
+      if (scan.isCurrent()) setLoading(false);
     }
   }
 
