@@ -92,4 +92,64 @@ History omits records with invalid risk levels or missing category arrays and re
 [
   { "_id": "6750f1...", "riskLevel": "high", "findingTypes": ["gps", "license_plate"], "createdAt": "..." }
 ]
+
+---
+
+## `POST /api/advisor/explain`
+
+Returns privacy recommendations for detected finding types
+in the requested language.
+
+**Request:** `application/json`
+
+```json
+{
+  "types": ["phone", "address"],
+  "language": "en"
+}
+```
+
+| field | type | notes |
+|---|---|---|
+| `types` | string[] | Up to 50 finding types |
+| `language` | string | `en`, `he` or `ar`. Default: `en` |
+
+**Response 200** (illustrative example)
+
+```json
+{
+  "language": "en",
+  "source": "static",
+  "advice": [
+    {
+      "type": "phone",
+      "title": "Phone number",
+      "explanation": "A phone number may expose contact information.",
+      "recommendation": "Blur the number before sharing.",
+      "prevention": "Check images for visible contact details."
+    }
+  ],
+  "unsupportedTypes": []
+}
+```
+
+### Field notes
+
+- `source`: `"cache" | "ai" | "static" | "mixed"`.
+- `unsupportedTypes`: requested categories without available advice.
+- Duplicate finding types are removed.
+- Only approved or AI-verified cached translations are returned.
+- Static advice is used when verified AI content is unavailable.
+- External advisor AI integration is not yet implemented.
+- The request contains no images or raw personal information.
+
+**Errors**
+
+| status | when |
+|---|---|
+| 400 | Invalid finding types or unsupported language |
+| 500 | Unexpected server error |
+
+See [ADVISOR.md](ADVISOR.md) for architecture and implementation details.
+
 ```

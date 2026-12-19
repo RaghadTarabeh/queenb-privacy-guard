@@ -1,3 +1,15 @@
+
+/**
+ * Privacy Advisor Controller
+ *
+ * Orchestrates multilingual privacy recommendations.
+ * Validates requests, filters unsupported finding types,
+ * retrieves cached advice, and attempts AI generation
+ * for missing recommendations.
+ *
+ * Static advice is used when verified AI advice
+ * is unavailable.
+ */
 import { getAdvice } from "../services/advisorService.js";
 import { generateAiAdvice } from "../services/advisorAiService.js";
 import { getAllowedFindingTypes } from "../services/riskService.js";
@@ -21,7 +33,8 @@ const fields = [
   "recommendation",
   "prevention",
 ];
-
+// Checks that all required advice fields contain
+// non-empty strings before further verification.
 function isValidTranslation(translation) {
   return (
     translation &&

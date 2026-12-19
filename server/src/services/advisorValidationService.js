@@ -1,6 +1,8 @@
 import {
   buildValidationPrompt,
 } from "./advisorValidationPrompt.js";
+// Translations remain pending until an AI validation provider
+// is implemented and successfully verifies their content.
 
 export async function validateTranslation(
   type,

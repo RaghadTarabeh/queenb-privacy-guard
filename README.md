@@ -25,6 +25,10 @@ React  ◀──── report (JSON) ──────────────�
        → shows warnings, marks areas, blurs, downloads a safe copy
 ```
 Full details: [`docs/API.md`](docs/API.md) · Tasks: [`docs/TASKS.md`](docs/TASKS.md)
+## Privacy Advisor
+
+Multilingual privacy recommendations and prevention tips.
+See [Advisor Documentation](docs/ADVISOR.md).
 
 ## Run it locally
 

@@ -1,3 +1,13 @@
+/**
+ * Privacy Advisor Cache Service
+ *
+ * Stores and retrieves reusable privacy recommendations
+ * by finding type and language.
+ *
+ * Only approved or AI-verified translations are returned.
+ * Database failures do not prevent the advisor from
+ * providing fallback recommendations.
+ */
 import mongoose from "mongoose";
 import AdvisorTip from "../models/AdvisorTip.js";
 
@@ -45,7 +55,8 @@ export async function getCachedAdvice(types, language) {
     return [];
   }
 }
-
+// Insert new advice without overwriting existing records.
+// This preserves previously stored translations.
 export async function saveAdvice(
   type,
   translations,
