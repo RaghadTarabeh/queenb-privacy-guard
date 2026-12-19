@@ -26,7 +26,7 @@ function getStorage() {
   return { type: "local", storage: localStorage };
 }
 
-function normalizeSettings(settings) {
+export function normalizeSettings(settings) {
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
     return { ...DEFAULT_SETTINGS };
   }

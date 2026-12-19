@@ -21,7 +21,7 @@ function getDragBox(start, end) {
   };
 }
 
-function createManualArea(box, id, level) {
+export function createManualArea(box, id, level) {
   return {
     id,
     box,
