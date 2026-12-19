@@ -64,8 +64,8 @@ export default function App() {
       ) {
         throw new Error("Invalid report");
       }
-
-      setReport(nextReport);
+      // Keep the request flag with this result, independent of the next checkbox.
+      setReport({ ...nextReport, visionRequested: consent });
       setAreas(createDetectedAreas(nextReport.findings));
     } catch (err) {
       setError(

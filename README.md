@@ -12,7 +12,7 @@ Built for girls aged 10-18, as part of the QueenB hackathon.
 | Frontend | React + Vite (also works as a Chrome extension) | `client/` |
 | Backend | Node.js + Express | `server/` |
 | Database | MongoDB + Mongoose | `server/src/models/` |
-| AI | pluggable (mock for now) | `server/src/services/aiService.js` |
+| AI | Local OCR, barcode and people detection, optional online Vision, or demo mode | `server/src/services/aiService.js` |
 
 ## How it works
 ```
@@ -20,7 +20,7 @@ React (client)  ──POST /api/scans (image)──▶  Express (server)
                                                ├─ metadataService  → GPS, device, date
                                                ├─ aiService        → what is SEEN in the photo
                                                ├─ riskService      → risk level + tips
-                                               └─ MongoDB          → saves results only (never the photo)
+                                               └─ MongoDB (optional) → anonymous risk and category summary
 React  ◀──── report (JSON) ───────────────────┘
        → shows warnings, marks areas, blurs, downloads a safe copy
 ```
@@ -82,7 +82,7 @@ npm run dev
 ```
 Open http://localhost:5173
 
-The AI is in **mock** mode: it always returns 2 fake findings (marked "demo"), so the UI can be built before the real AI is ready.
+With `AI_PROVIDER=tesseract`, the server runs local image checks. The optional online check requires both server configuration and consent for each image. Check [detector coverage](docs/API.md#detector-coverage) before treating a scan as complete. With `AI_PROVIDER=mock` or no provider set, image analysis returns two demo findings. File metadata is still read in either mode.
 
 ## Use it as a Chrome extension
 ```bash

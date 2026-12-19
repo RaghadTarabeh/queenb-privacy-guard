@@ -12,7 +12,7 @@ const RULES = {
   email:         { severity: "medium", label: "Email address",                     tip: "An email address may allow direct contact. Consider hiding it." },
   social_handle: { severity: "low",    label: "Username on social media",          tip: "A username may link to a profile. Check whether you want to share it." },
   boarding_pass: { severity: "high",   label: "Boarding pass barcode",             tip: "Travel codes may reveal booking details. Cover the ticket and barcode." },
-  qr_code:       { severity: "low",    label: "QR code with a link",               tip: "Check where the link leads. It may open your profile or a private page." },
+  qr_code:       { severity: "low",    label: "QR code with a link",               tip: "This QR code may contain a private link. Consider hiding it before sharing." },
   barcode:       { severity: "medium", label: "Barcode",                           tip: "Barcodes can hold personal details. Hide it if you are not sure what is inside." },
   passport:      { severity: "high",   label: "Passport",                          tip: "A passport may reveal identity details. Consider removing it from the photo." },
   document:      { severity: "medium", label: "Official paper or letter",          tip: "Letters and papers often show your name, address or other private details." },
@@ -34,6 +34,19 @@ export function getAllowedFindingTypes() {
 }
 const SCORE = { high: 3, medium: 2, low: 1 };
 
+function barcodeFinding(f) {
+  const type = typeof f.type === "string" && Object.hasOwn(RULES, f.type) ? f.type : "barcode";
+  const finding = { type, source: "image", ...RULES[type] };
+  if (Number.isFinite(f.confidence) && f.confidence >= 0 && f.confidence <= 1) finding.confidence = f.confidence;
+  if (f.box) {
+    const { x, y, width, height } = f.box;
+    if ([x, y, width, height].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) {
+      finding.box = { x, y, width, height };
+    }
+  }
+  return finding;
+}
+
 export function buildReport({ metadata, aiFindings }) {
   const findings = [];
 
@@ -51,7 +64,7 @@ export function buildReport({ metadata, aiFindings }) {
   let reminded = false;
   for (const f of aiFindings) {
     const rule = RULES[f.type] || RULES.other;
-    const finding = { ...f, source: "image", ...rule };
+    const finding = f.source === "barcode" ? barcodeFinding(f) : { ...f, source: "image", ...rule };
     // A number on a sign alone is less specific than a written address.
     // Preserve high severity for an identified plaque or a full address.
     if (f.type === "house_number" && !hasAddress && !f.source) {
