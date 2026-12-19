@@ -90,14 +90,22 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   // Only discard a separated, much taller stroke. Recheck the geometry after
   // trimming faint antialiasing so that a digit cannot disappear unnoticed.
   if (arabicPhone && parts.length === 12) {
-    const hasBorder = p => p.length === 12 && p[0].w * 3 < p[0].h &&
+    const hasBorder = (p, fringe = 0) => p.length === 12 && (p[0].w - fringe) * 3 < p[0].h &&
       p[0].h > 1.5 * Math.max(...p.slice(1).map(c => c.h)) &&
       p[1].left - p[0].right > 2 * p[1].w;
-    if (!hasBorder(parts)) return null;
+    // Allow a one-pixel antialiasing fringe only on the initial reading.
+    if (!hasBorder(parts, 1)) return null;
     const threshold = mid + (light ? -1 : 1) * (high - low) / 16;
-    parts = components(pixels.map(v => Number((v > threshold) !== light)), width, height);
-    if (!hasBorder(parts)) return null;
-    parts.shift();
+    const refined = components(pixels.map(v => Number((v > threshold) !== light)), width, height);
+    if (hasBorder(refined)) {
+      parts = refined.slice(1);
+    } else {
+      // A faint one-pixel rule can disappear entirely. Keep the original
+      // glyphs only if every remaining component survives in its own bounds.
+      if (parts[0].w !== 1 || refined.length !== parts.length - 1 ||
+          !refined.every((p, i) => p.left >= parts[i+1].left && p.right <= parts[i+1].right)) return null;
+      parts.shift();
+    }
   }
   const maxH=Math.max(...parts.map(p=>p.h));
   if (maxH<8) return null;
