@@ -133,7 +133,8 @@ async function retryPhones(image, size, findings, evidence, passes) {
     ((/\p{L}{3}/u.test(l.text)&&!/\p{Nd}/u.test(l.text)) ||
     /^\s*\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\s*$/.test(l.text))).map(l=>normalizedBox(l.words||[],size));
   // A tight crop must not remove an order/product label that disqualifies a number.
-  const excluded = lines.filter(l=>unrelatedNumberPrefix(normalizeText(l.text).split(/\d/)[0]))
+  const excluded = lines.filter(l=>unrelatedNumberPrefix(normalizeText(l.text).split(/\d/)[0]) ||
+      reversedOrderNumber(l.words))
     .map(l=>normalizedBox(l.words||[],size));
   const pixels=await sharp(image).removeAlpha().grayscale().raw().toBuffer();
   for(const f of findings)if(f.type==="phone")trimPhonePadding(f.box,pixels,size);
@@ -336,18 +337,31 @@ function columns(line) {
   return groups.map(group => ({...line,words:words.filter(w=>group.has(w))}));
 }
 
+// A mixed-script pass may emit the digits before the English label.
+// Require the label to sit immediately to their physical left on the same row.
+function reversedOrderNumber(words = []) {
+  for (let i = 1; i < words.length; i++) {
+    if (!/order/i.test(words[i].text) || !/^order$/i.test(normalizeText(words[i].text).trim()) ||
+        !/^\d{9,10}$/.test(normalizeText(words[i-1].text || "").trim())) continue;
+    const label = words[i].bbox, number = words[i-1].bbox;
+    if (label && number && label.x1 <= number.x0 && number.x0 - label.x1 <= number.y1 - number.y0 &&
+        label.y0 < number.y1 && label.y1 > number.y0) return words[i-1];
+  }
+}
+
 // Index the actual tokens in reading order. Coordinates can decrease in RTL.
 function indexLine(line) {
   if (!Number.isFinite(line.confidence) || line.confidence < MIN_CONFIDENCE || line.confidence > 100) return null;
   let text = "";
   const words = [];
+  const orderNumber = reversedOrderNumber(line.words);
   for (const word of line.words || []) {
     const token = word.text?.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
     if (!token) continue;
     if (text) text += " ";
     const start = text.length;
     text += token;
-    words.push({ start, end: text.length, bbox: word.bbox });
+    words.push({ start, end: text.length, bbox: word.bbox, orderNumber: word === orderNumber });
   }
   return words.length ? { text, words, confidence: line.confidence } : null;
 }
@@ -385,6 +399,7 @@ export function locateLines(lines, size, evidence = new WeakMap()) {
   const found = [];
   function add(line, type, start, end) {
     const words = line.words.filter(w => w.start < end && w.end > start);
+    if (words.length === 1 && words[0].orderNumber && NUMERIC_TYPES.has(type)) return;
     const box = normalizedBox(words, size);
     if (!box) return;
     const finding = { type, text: maskText(type), box, confidence: line.confidence / 100 };
@@ -427,6 +442,10 @@ function removeDuplicates(findings, evidence) {
   const kept = [];
   for (const f of sorted) {
     const duplicate = kept.some((k) => {
+      // Two passes may disagree on digits but request the identical card mask.
+      if (k.type === "credit_card" && f.type === k.type &&
+          k.box.x === f.box.x && k.box.y === f.box.y &&
+          k.box.width === f.box.width && k.box.height === f.box.height) return true;
       if (evidence.get(k) !== evidence.get(f)) return false;
       if (k.type === f.type) return iou(k.box, f.box) >= 0.65;
       return NUMERIC_TYPES.has(k.type) && NUMERIC_TYPES.has(f.type) && iou(k.box, f.box) > 0.85;
