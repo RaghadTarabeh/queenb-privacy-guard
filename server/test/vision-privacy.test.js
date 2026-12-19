@@ -84,7 +84,10 @@ for (const [name, flag, key, ...consent] of [
 ]) {
   test(name, async () => {
     configure(flag, key);
-    checkLocal(await scan(...consent));
+    const report = await scan(...consent);
+    checkLocal(report);
+    assert.deepEqual(report.metadata.coverage,
+      consent.length === 1 && consent[0] === "true" ? { vision: "skipped" } : undefined);
     assert.equal(clients, 0);
     assert.equal(create.mock.callCount(), 0);
   });
@@ -93,6 +96,7 @@ for (const [name, flag, key, ...consent] of [
 test("opt-in, normalized boxes, report contract and no consent reuse", async () => {
   configure("true", true);
   const report = await scan("true");
+  assert.deepEqual(report.metadata.coverage, { vision: "ok" });
   assert.equal(create.mock.callCount(), 1);
   assert.deepEqual(Object.keys(report).sort(), ["findings", "metadata", "riskLevel"]);
   assert.equal(report.riskLevel, "high");
@@ -101,7 +105,9 @@ test("opt-in, normalized boxes, report contract and no consent reuse", async () 
     ["box", "confidence", "label", "severity", "source", "text", "tip", "type"]);
   assert.equal(finding.source, "image");
   assert.deepEqual(finding.box, { x: 0.08, y: 0.08, width: 0.24, height: 0.14 });
-  checkLocal(await scan());
+  const localOnly = await scan();
+  checkLocal(localOnly);
+  assert.ok(!("coverage" in localOnly.metadata));
   configure("false", true);
   checkLocal(await scan("true"));
   assert.equal(create.mock.callCount(), 0);
@@ -117,7 +123,9 @@ for (const [name, reply] of [
   test("local analysis survives " + name, async () => {
     configure("true", true);
     create.mock.mockImplementationOnce(reply);
-    checkLocal(await scan("true"));
+    const report = await scan("true");
+    checkLocal(report);
+    assert.deepEqual(report.metadata.coverage, { vision: "failed" });
     assert.equal(create.mock.callCount(), 1);
   });
 }

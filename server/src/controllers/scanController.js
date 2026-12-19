@@ -22,7 +22,11 @@ export async function createScan(req, res, next) {
     const allowExternalAI = req.body?.allowExternalAI === "true";
     const coverage = {};
     const aiFindings = await analyzeImage(buffer, req.file.mimetype, allowExternalAI, coverage);
-    if (coverage.face) metadata.peopleDetection = coverage;
+    const { face, person, vision } = coverage;
+    if (face) metadata.peopleDetection = { face, person };
+    if (allowExternalAI) {
+      metadata.coverage = { vision: vision === "ok" || vision === "skipped" ? vision : "failed" };
+    }
 
     // 3. Combine everything into one report with a risk level
     const report = buildReport({ metadata, aiFindings });
