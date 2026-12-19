@@ -170,6 +170,7 @@ export default function App() {
           <ImagePreview
             imageUrl={imageUrl}
             areas={areas}
+            defaultLevel={settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel}
             onAreasChange={updateAreas}
             onUndo={undo}
             onClearAll={clearAll}

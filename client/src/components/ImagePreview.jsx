@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLUR_LEVELS, drawWithBlur, downloadCanvas } from "../utils/blur.js";
+import { drawWithBlur, downloadCanvas } from "../utils/blur.js";
 import BlurPopover from "./BlurPopover.jsx";
 
 const MIN_DRAG_SIZE = 0.01;
@@ -21,13 +21,14 @@ function getDragBox(start, end) {
   };
 }
 
-function createManualArea(box, id) {
+function createManualArea(box, id, level) {
   return {
     id,
     box,
     type: "Manual area",
     source: "manual",
-    level: BLUR_LEVELS.SOLID,
+    level,
+    blurred: true,
   };
 }
 
@@ -38,6 +39,7 @@ export default function ImagePreview({
   onUndo,
   onClearAll,
   canUndo,
+  defaultLevel,
 }) {
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
@@ -71,7 +73,7 @@ export default function ImagePreview({
 
     if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
 
-    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`);
+    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
     activeTriggerRef.current = null;
     onAreasChange([...areas, newArea]);
     setOpenAreaId(newArea.id);
