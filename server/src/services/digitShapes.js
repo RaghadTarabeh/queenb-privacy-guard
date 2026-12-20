@@ -84,20 +84,39 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   for (const v of pixels) {low=Math.min(low,v);high=Math.max(high,v);}
   if (high-low<60) return null;
   const mid=(high+low)/2, light=pixels[0]>mid;
-  let parts=components(pixels.map(v=>Number((v>mid)!==light)),width,height);
+  const ink=pixels.map(v=>Number((v>mid)!==light));
+  let parts=components(ink,width,height);
   if (!parts.length || parts.length>24) return null;
   // A curved button edge can enter the crop before the ten digits and dash.
   // Only discard a separated, much taller stroke. Recheck the geometry after
   // trimming faint antialiasing so that a digit cannot disappear unnoticed.
   if (arabicPhone && parts.length === 12) {
-    const hasBorder = (p, fringe = 0) => p.length === 12 && (p[0].w - fringe) * 3 < p[0].h &&
-      p[0].h > 1.5 * Math.max(...p.slice(1).map(c => c.h)) &&
-      p[1].left - p[0].right > 2 * p[1].w;
+    function hasBorder(p, mask, fringe = 0) {
+      if (p.length !== 12) return false;
+      const [edge, first] = p;
+      if (edge.h <= 1.5 * Math.max(...p.slice(1).map(c => c.h))) return false;
+      const gap = first.left - edge.right;
+      if ((edge.w - fringe) * 3 < edge.h && gap > 2 * first.w) return true;
+      // A rounded outline can flare toward the digits at the crop edges.
+      // Verify a thin stroke spanning the crop and measure separation only
+      // on rows occupied by the first digit.
+      if (edge.h !== height || edge.w * 2 >= height) return false;
+      for (let y = 0; y < height; y++) {
+        let count = 0;
+        for (let x = edge.left; x <= edge.right; x++) {
+          if (!mask[y * width + x]) continue;
+          if (++count > 3 || (y >= first.top && y <= first.bottom && first.left - x <= 2 * first.w)) return false;
+        }
+        if (!count) return false;
+      }
+      return true;
+    }
     // Allow a one-pixel antialiasing fringe only on the initial reading.
-    if (!hasBorder(parts, 1)) return null;
+    if (!hasBorder(parts, ink, 1)) return null;
     const threshold = mid + (light ? -1 : 1) * (high - low) / 16;
-    const refined = components(pixels.map(v => Number((v > threshold) !== light)), width, height);
-    if (hasBorder(refined)) {
+    const core = pixels.map(v => Number((v > threshold) !== light));
+    const refined = components(core, width, height);
+    if (hasBorder(refined, core)) {
       parts = refined.slice(1);
     } else {
       // A faint one-pixel rule can disappear entirely. Keep the original

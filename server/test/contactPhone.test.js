@@ -28,7 +28,7 @@ test("Arabic phone recovery distinguishes a fading border from a lost glyph", as
   function read(edge, loseDigit = false) {
     const frame = Buffer.from(pixels);
     for (let y = 0; y < height; y++) {
-      frame.set(edge, y * width + 1);
+      frame.set(typeof edge === "function" ? edge(y) : edge, y * width + 1);
       if (loseDigit) frame.fill(255, y * width + 29, y * width + 43);
     }
     return readDigitGroups(null, { width, height }, { x0: 0, x1: width, y0: 0, y1: height },
@@ -40,6 +40,16 @@ test("Arabic phone recovery distinguishes a fading border from a lost glyph", as
   assert.deepEqual(await read([...Array(16).fill(0), 120]), clean);
   assert.equal(await read([120, 120]), null);
   assert.equal(await read([120], true), null);
+
+  // The enclosing box of a thin curved outline is too wide for a straight
+  // rule. Its tips approach the number only above and below the glyphs.
+  const curve = thickness => y => [
+    ...Array(Math.round(18 * ((y - 25) / 25) ** 2)).fill(255),
+    ...Array(thickness).fill(0),
+  ];
+  assert.deepEqual(await read(curve(2)), clean);
+  assert.equal(await read(curve(6)), null);
+  assert.equal(await read(curve(2), true), null);
 });
 
 test("contact formats are recognized directly without widening phone validation", () => {
