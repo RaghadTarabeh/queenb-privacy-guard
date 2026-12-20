@@ -50,6 +50,7 @@ async function references(fonts=["Arial 32","Tahoma 40","Arial 48"]) {
   return samples;
 }
 
+const MARGIN = .035;
 function classify(part, samples) {
   let bestArabic=Infinity, bestWestern=Infinity;
   const scores=Array(10).fill(Infinity);
@@ -64,11 +65,35 @@ function classify(part, samples) {
     scores[s.digit]=Math.min(scores[s.digit],score);
   }
   const best=Math.min(...scores);
-  if (best>.24 || scores.filter(score=>score<best+.035).length!==1) return null;
-  return {similarity:1-best, digit:String(scores.indexOf(best)), arabic:bestArabic < bestWestern};
+  if (best>.24 || scores.filter(score=>score<best+MARGIN).length!==1) return null;
+  return {similarity:1-best, digit:String(scores.indexOf(best)), arabic:bestArabic < bestWestern,
+    clearArabic: bestWestern - bestArabic >= MARGIN};
 }
 
-export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame }={}) {
+// Consider only a cross-script tie. Both readings must independently pass
+// the same distance and uniqueness tests within their respective scripts.
+function tiedFive(part, samples) {
+  const arabic = classify(part, samples.filter(s => s.arabic));
+  if (arabic?.digit !== "5") return null;
+  const western = classify(part, samples.filter(s => !s.arabic));
+  return western?.digit === "0" && Math.abs(arabic.similarity - western.similarity) < MARGIN
+    ? arabic : null;
+}
+
+// The height-based split can miss both spaces in a tightly set RTL mobile.
+// Compare the two expected boundaries with the seven within-group gaps.
+function hasRtlMobileSpacing(parts) {
+  if (parts.length !== 10) return false;
+  const gaps = parts.slice(1).map((part, i) => part.left - parts[i].right);
+  if (!gaps.every(gap => Number.isFinite(gap) && gap > 0)) return false;
+  const median = [...gaps].sort((a, b) => a - b)[4];
+  const boundary = Math.min(gaps[3], gaps[6]);
+  const interior = Math.max(...gaps.filter((_, i) => i !== 3 && i !== 6));
+  // A one-pixel difference could just be antialiasing at the cutoff.
+  return boundary >= 2 * median && interior < 2 * median && boundary - interior >= 2;
+}
+
+export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame, labelType }={}) {
   const left=Math.max(0,b.x0-3), top=Math.max(0,b.y0-3);
   const width=Math.min(size.width,b.x1+3)-left, height=Math.min(size.height,b.y1+3)-top;
   if (width<5 || height<9 || width>800 || height>96) return null;
@@ -84,20 +109,39 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   for (const v of pixels) {low=Math.min(low,v);high=Math.max(high,v);}
   if (high-low<60) return null;
   const mid=(high+low)/2, light=pixels[0]>mid;
-  let parts=components(pixels.map(v=>Number((v>mid)!==light)),width,height);
+  const ink=pixels.map(v=>Number((v>mid)!==light));
+  let parts=components(ink,width,height);
   if (!parts.length || parts.length>24) return null;
   // A curved button edge can enter the crop before the ten digits and dash.
   // Only discard a separated, much taller stroke. Recheck the geometry after
   // trimming faint antialiasing so that a digit cannot disappear unnoticed.
   if (arabicPhone && parts.length === 12) {
-    const hasBorder = (p, fringe = 0) => p.length === 12 && (p[0].w - fringe) * 3 < p[0].h &&
-      p[0].h > 1.5 * Math.max(...p.slice(1).map(c => c.h)) &&
-      p[1].left - p[0].right > 2 * p[1].w;
+    function hasBorder(p, mask, fringe = 0) {
+      if (p.length !== 12) return false;
+      const [edge, first] = p;
+      if (edge.h <= 1.5 * Math.max(...p.slice(1).map(c => c.h))) return false;
+      const gap = first.left - edge.right;
+      if ((edge.w - fringe) * 3 < edge.h && gap > 2 * first.w) return true;
+      // A rounded outline can flare toward the digits at the crop edges.
+      // Verify a thin stroke spanning the crop and measure separation only
+      // on rows occupied by the first digit.
+      if (edge.h !== height || edge.w * 2 >= height) return false;
+      for (let y = 0; y < height; y++) {
+        let count = 0;
+        for (let x = edge.left; x <= edge.right; x++) {
+          if (!mask[y * width + x]) continue;
+          if (++count > 3 || (y >= first.top && y <= first.bottom && first.left - x <= 2 * first.w)) return false;
+        }
+        if (!count) return false;
+      }
+      return true;
+    }
     // Allow a one-pixel antialiasing fringe only on the initial reading.
-    if (!hasBorder(parts, 1)) return null;
+    if (!hasBorder(parts, ink, 1)) return null;
     const threshold = mid + (light ? -1 : 1) * (high - low) / 16;
-    const refined = components(pixels.map(v => Number((v > threshold) !== light)), width, height);
-    if (hasBorder(refined)) {
+    const core = pixels.map(v => Number((v > threshold) !== light));
+    const refined = components(core, width, height);
+    if (hasBorder(refined, core)) {
       parts = refined.slice(1);
     } else {
       // A faint one-pixel rule can disappear entirely. Keep the original
@@ -120,6 +164,9 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     samples=samples.concat(small);
   }
   const groups=[""];
+  const labelledId = labelType === "id_number" && parts.length === 9;
+  const labelledMobile = labelType === "phone" && parts.length === 10;
+  let clearArabic = 0, ties = 0;
   let prev, arabic=0, similarity=1;
   for (const p of parts) {
     if (dash(p)) { prev=undefined; continue; }
@@ -127,7 +174,11 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     // separator mandatory, but allow a full cell between dots.
     const gap = arabicPhone && prev?.h < maxH*.45 ? maxH : maxH*.8;
     if (groups.at(-1) && (!prev || p.left-prev.right>gap)) groups.push("");
-    const result=classify(p,samples);
+    let result=classify(p,samples);
+    if (!result && (labelledId || labelledMobile)) {
+      result = tiedFive(p, samples);
+      ties++;
+    } else if (result?.clearArabic) clearArabic++;
     if (!result || (arabicPhone && !result.arabic)) return null;
     similarity=Math.min(similarity,result.similarity);
     if (result.arabic) arabic++;
@@ -137,6 +188,20 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     prev=p;
   }
   if(arabicPhone && (groups.length!==2 || groups[0].length!==7))return null;
+  if (ties) {
+    // Never count an inferred glyph as evidence for another. The caller
+    // still checks the full labelled number (including the ID checksum).
+    if (clearArabic < 8 || clearArabic + ties !== parts.length) return null;
+    if (labelledId && groups.length !== 1) return null;
+    if (labelledMobile && groups.length === 1 && hasRtlMobileSpacing(parts)) {
+      const digits = groups[0];
+      groups.splice(0, 1, digits.slice(0, 4), digits.slice(4, 7), digits.slice(7));
+    }
+    // Phones have no checksum. Require a full RTL 4-3-3 layout, including
+    // an independently read Arabic zero in the mobile prefix.
+    if (labelledMobile && !(groups.length === 3 && groups[0].length === 4 &&
+        groups[1].length === 3 && /^05\d$/.test(groups[2]))) return null;
+  }
   // Restore RTL group order only for Arabic-script groups. Never reverse digits.
   return {
     similarity,

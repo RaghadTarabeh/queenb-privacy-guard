@@ -87,16 +87,37 @@ export async function ocrAnalyze(buffer) {
         findings.push(...locateLines(paragraph.lines || [], info, evidence));
       }
     }
-    if (pass === "signs" && side <= 480 && before === findings.length &&
-        /\p{Script=Arabic}/u.test(data.text)) {
+    if (pass === "signs" && side <= 480 && before === findings.length) {
+      const lines = linesOf(data);
+      // A fallback font can make the entire Arabic caption read as short
+      // Latin fragments. Only reconsider an isolated, rejected line.
+      const fragmented = !findings.length && lines.length === 1 &&
+        lines[0].confidence < MIN_CONFIDENCE && /^(?:\p{L}{1,3}\s+){1,5}\p{L}{1,3}$/u.test(data.text.trim());
+      if (!fragmented && !/\p{Script=Arabic}/u.test(data.text)) continue;
       const retry = await sharp(buffer).rotate()
         .resize({ width: Math.round(side * 1.5), height: Math.round(side * 1.5), fit: "inside" })
         .grayscale().threshold(225).png().toBuffer({ resolveWithObject: true });
-      const second = await use(worker => worker.recognize(retry.data, {}, { blocks: true }));
+      // Segmentation may split one physical row into overlapping lines.
+      const rows = lines.map(line => bounds(line.words || []));
+      const singleRow = rows.length && rows.every(Boolean) &&
+        Math.max(...rows.map(b => b.y0)) < Math.min(...rows.map(b => b.y1));
+      // Raw-line mode avoids splitting connected RTL text a second time.
+      const mode = lines.length > 1 ? "13" : "7";
+      const options = singleRow ? { tessedit_pageseg_mode: mode } : {};
+      const second = await use(worker => worker.recognize(retry.data, options, { blocks: true }));
       for (const block of second.data.blocks || []) {
         for (const paragraph of block.paragraphs || []) {
           findings.push(...locateLines(paragraph.lines || [], retry.info, evidence));
         }
+      }
+      // Some fonts lose the school marker in raw-line mode. Reuse the
+      // prepared crop only when that mode found nothing on an Arabic row.
+      if (options.tessedit_pageseg_mode === "13" && findings.length === before &&
+          /\p{Script=Arabic}/u.test(data.text)) {
+        const fallback = await use(worker => worker.recognize(retry.data,
+          { tessedit_pageseg_mode: "7" }, { blocks: true }));
+        const matches = locateLines(linesOf(fallback.data), retry.info, evidence);
+        findings.push(...matches.filter(match => match.type === "school"));
       }
     }
   }
@@ -112,10 +133,14 @@ export async function ocrAnalyze(buffer) {
     }
   }
   const empty = !findings.length && passes.every(p => /^(?:\d{1,2}:\d{2})?$/.test(p.value.data.text.trim()));
-  if (empty) {
-    await retryEmpty(image, info, findings, evidence);
-  }
+  if (empty) await retryBands(image, info, findings, evidence);
   await retryLines(passes, findings, image, info, evidence);
+  // Both readers can omit a whole row between recognized RTL document lines.
+  const signs = linesOf(passes[1].value.data);
+  if (!empty && findings.length >= 2 && signs.length >= 2 &&
+      /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(passes[1].value.data.text)) {
+    await retryBands(image, info, findings, evidence, signs);
+  }
   await recoverDigits(passes[1].value.data, image, info, findings, evidence);
   // A blank frame already spent its two band retries above.
   if (!empty) await retryPhones(image, info, findings, evidence, passes);
@@ -194,8 +219,9 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   const dy = (b.y - .5 + b.height/2) * output.height;
   const cx = left + width/2 + dx*cos - dy*sin;
   const cy = top + height/2 + dx*sin + dy*cos;
-  // Tiny bands already have four pixels of padding on the enlarged crop.
-  const margin = scale > 2 ? 1 : 4 - 4/scale;
+  // Restore only the padding lost when scaling the crop back down.
+  const pad = textPadding(match.type);
+  const margin = scale > 2 ? 1 : pad - pad/scale;
   const hw = (b.width*output.width*cos + b.height*output.height*Math.abs(sin))/2 + margin;
   const hh = (b.height*output.height*cos + b.width*output.width*Math.abs(sin))/2 + margin;
   const x = Math.max(0,cx-hw), y = Math.max(0,cy-hh);
@@ -208,17 +234,25 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   return true;
 }
 
-async function retryEmpty(image, size, findings, evidence) {
+async function retryBands(image, size, findings, evidence, signs = null) {
   // textBands caps work at two crops of <=440k output pixels each. Queue
   // delay must not silently suppress the second band.
   const frame = await sharp(image).raw().toBuffer({ resolveWithObject: true });
   for (const {scale,...rect} of textBands(frame)) {
+    if (signs) {
+      const rows = signs.map(l => bounds(l.words || [])).filter(Boolean);
+      const bottom = rect.top + rect.height;
+      if (!rows.some(r => r.y1 <= rect.top) ||
+          !rows.some(r => r.y0 >= bottom) ||
+          rows.some(r => r.y1 > rect.top && r.y0 < bottom)) continue;
+    }
     const crop = await sharp(frame.data, { raw: frame.info }).extract(rect)
       .resize(rect.width*scale).png({ compressionLevel: 1 }).toBuffer();
     const {data} = await readers[1].use(w => w.recognize(crop,
       {tessedit_pageseg_mode:"7"}, {blocks:true}));
     const matches = locateLines(linesOf(data), {width:rect.width*scale,height:rect.height*scale}, evidence);
     for (const match of matches) {
+      if (signs && match.type !== "street_sign") continue;
       if (projectCrop(match,rect,size,scale)) findings.push(match);
     }
   }
@@ -232,15 +266,23 @@ async function retryLines(passes, findings, image, size, evidence) {
   const start = performance.now();
   for (const [i, { use, pass }] of readers.entries()) {
     for (const line of linesOf(passes[i].value.data)) {
+      // In a mixed document the reader can substitute another script for
+      // the RTL street marker. Require a complete sign on the second read.
+      const weakCaption = pass === "signs" && findings.length > 0 &&
+        line.confidence < 60 && /[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(line.text) &&
+        line.words?.length >= 2 && line.words.length <= 4;
       const type = pass === "numbers" && /[\w.+-]\s*@\s*[a-z0-9]/i.test(line.text) ? "email"
         : pass === "signs" && /\p{Script=Hebrew}+\s+\d+\s+\p{Script=Hebrew}+/u.test(line.text) ? "school"
+        : weakCaption ? "street_sign"
         : null;
       if (!type) continue;
       const region = normalizedBox(line.words || [], size);
-      if (!region || findings.some(f => f.type === type && iou(f.box, region) > 0.1)) continue;
+      if (!region || findings.some(f => (type === "street_sign" || f.type === type) && iou(f.box, region) > 0.1)) continue;
       const { x0, y0, x1, y1 } = bounds(line.words);
       const left = Math.max(0, x0 - 12), top = Math.max(0, y0 - 12);
-      const width = Math.min(size.width, x1 + 12) - left;
+      // A truncated leading RTL word can extend past the reported right edge.
+      const rightPad = type === "street_sign" ? Math.max(12, 3 * (y1 - y0)) : 12;
+      const width = Math.min(size.width, x1 + rightPad) - left;
       const height = Math.min(size.height, y1 + 12) - top;
       if (width > 1200 || height > 180) continue;
       const key = JSON.stringify([pass,left,top,width,height,line.baseline]);
@@ -292,7 +334,7 @@ async function recoverDigits(data, image, size, findings, evidence) {
     const street = type === "address";
     const words = street ? raw.words : lines[i+1]?.words;
     if (!words?.length) continue;
-    const box = normalizedBox(words, size);
+    const box = normalizedBox(words, size, type);
     if (!box || findings.some(f => iou(f.box, box) > .4)) continue;
     const anchor = bounds(raw.words);
     const b = bounds(street ? [words.at(-1)] : words);
@@ -302,7 +344,7 @@ async function recoverDigits(data, image, size, findings, evidence) {
     } else if (b.y0 < anchor.y1 - 4 || b.y0 - anchor.y1 > 80 ||
         b.x0 > anchor.x1 || b.x1 < anchor.x0) continue;
     if (budget-- === 0) break;
-    const result = await readDigitGroups(image, size, b);
+    const result = await readDigitGroups(image, size, b, { labelType: type });
     if (!result) continue;
     const { digits, bbox } = result;
     const value = street ? label.slice(0,line.words.at(-1).start) + digits : digits;
@@ -376,13 +418,21 @@ function bounds(words) {
   };
 }
 
-function normalizedBox(words, { width, height }) {
+const LOCATION_TYPES = new Set(["address", "street_sign", "house_number", "school", "package_label"]);
+
+function textPadding(type) {
+  return LOCATION_TYPES.has(type) ? 2 : 4;
+}
+
+function normalizedBox(words, { width, height }, type) {
   const b = bounds(words);
   if (!b || !(width > 0 && height > 0) || b.x1 <= 0 || b.y1 <= 0 || b.x0 >= width || b.y0 >= height) return null;
-  const x = Math.max(0, b.x0 - 4) / width;
-  const y = Math.max(0, b.y0 - 4) / height;
-  return { x, y, width: Math.min(1, (b.x1 + 4) / width) - x,
-    height: Math.min(1, (b.y1 + 4) / height) - y };
+  // Keep every matched word intact, with a gutter for antialiased edges.
+  const pad = textPadding(type);
+  const x = Math.max(0, b.x0 - pad) / width;
+  const y = Math.max(0, b.y0 - pad) / height;
+  return { x, y, width: Math.min(1, (b.x1 + pad) / width) - x,
+    height: Math.min(1, (b.y1 + pad) / height) - y };
 }
 
 function adjacent(first, second) {
@@ -400,7 +450,7 @@ export function locateLines(lines, size, evidence = new WeakMap()) {
   function add(line, type, start, end) {
     const words = line.words.filter(w => w.start < end && w.end > start);
     if (words.length === 1 && words[0].orderNumber && NUMERIC_TYPES.has(type)) return;
-    const box = normalizedBox(words, size);
+    const box = normalizedBox(words, size, type);
     if (!box) return;
     const finding = { type, text: maskText(type), box, confidence: line.confidence / 100 };
     const value = normalizeText(line.text.slice(start,end)).toLowerCase();
