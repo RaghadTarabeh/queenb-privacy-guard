@@ -220,15 +220,24 @@ in the requested language.
 }
 ```
 
+
 ### Field notes
 
 - `source`: `"cache" | "ai" | "static" | "mixed"`.
-- `unsupportedTypes`: requested categories without available advice.
+- `unsupportedTypes`: requested categories without available advice, including unsupported categories.
 - Duplicate finding types are removed.
-- Only approved or AI-verified cached translations are returned.
-- Static advice is used when verified AI content is unavailable.
-- External advisor AI integration is not yet implemented.
+- Each finding type must be a non-empty string of up to 50 characters.
+- Only approved or AI-verified cached translations with valid content are returned.
+- The original English recommendation must also be verified.
+- External advisor AI integration supports recommendation generation, validation and translation repair.
+- AI generation is disabled by default and requires server configuration, an API key, a supported model and an available database.
+- AI processing is limited to five finding types per request.
+- Static fallback currently supports `phone`, `address` and `gps`.
+- The frontend can display basic scan recommendations when extended advice is unavailable.
 - The request contains no images or raw personal information.
+- External AI receives generic finding categories and reusable advice content for generation, translation and validation.
+- Live AI integration testing is still pending.
+
 
 **Errors**
 
