@@ -154,11 +154,11 @@ The scan controller and error middleware return JSON with a single `error` strin
 | --- | --- | --- |
 | 400 | `No image was sent. Use the field name 'image'.` | The controller received no file. |
 | 400 | `Only image files are allowed` | The declared file MIME type did not start with `image/`. |
-| 400 | `The image could not be decoded.` | Recognized decoder errors in either mode, including unsupported content, corrupt headers, empty files and some truncated images. |
+| 400 | `The image could not be decoded.` | The upload cannot be decoded in either mode, including unsupported content, corrupt headers, empty files and truncated images. After an unrecognized detector error, the server decodes the upload once in memory to decide between 400 and 500. |
 | 400 | `Invalid request` | Unexpected file field, multiple files, missing multipart boundary, malformed multipart header, premature end of form or malformed JSON. |
 | 413 | `File too large` | File exceeds 10 MiB or the request parser returns 413. |
 | 415 | `Something went wrong on the server` | For example, an unsupported JSON charset rejected by Express before the scan route. |
-| 500 | `Something went wrong on the server` | Unclassified errors, including a failed OCR or barcode worker or an unknown `AI_PROVIDER` value. |
+| 500 | `Something went wrong on the server` | Unclassified errors when the upload itself decodes, including a failed OCR or barcode worker or an unknown `AI_PROVIDER` value. |
 | 503 | `Scanner busy. Please retry.` | Scan capacity or a local worker queue is full. Retry later. |
 | 504 | `Detector timed out` | A local detector worker deadline reached the error handler. |
 

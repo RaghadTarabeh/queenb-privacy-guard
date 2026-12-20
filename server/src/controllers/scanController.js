@@ -5,6 +5,7 @@ import Scan from "../models/Scan.js";
 import { isDBConnected } from "../config/db.js";
 import { historySummary, saveSummary } from "../services/scanStorage.js";
 import { isObjectIdOrHexString } from "mongoose";
+import sharp from "sharp";
 
 export async function createScan(req, res, next) {
   try {
@@ -42,10 +43,25 @@ export async function createScan(req, res, next) {
   } catch (err) {
     const message = err?.message || "";
     if (/^Input buffer (?:contains unsupported image format|has corrupt header|is empty)/i.test(message) ||
-        /^(?:vipspng: libpng read error|VipsJpeg: premature end of JPEG image|source: bad seek to \d+)/i.test(message)) {
+        /^(?:vipspng: libpng read error|VipsJpeg: premature end of JPEG image|source: bad seek to \d+)/i.test(message) ||
+        // libvips can describe the same damaged file with other messages, depending on
+        // which detector reads it first. Keep busy and timeout statuses, and ask once
+        // whether the upload itself decodes. A valid image keeps the server error.
+        (!err?.status && req.file && await undecodable(req.file.buffer))) {
+      if (res.destroyed) return;
       return res.status(400).json({ error: "The image could not be decoded." });
     }
     next(err);
+  }
+}
+
+// Decode every pixel in memory without keeping or sending the result.
+async function undecodable(buffer) {
+  try {
+    await sharp(buffer).resize(1, 1).raw().toBuffer();
+    return false;
+  } catch {
+    return true;
   }
 }
 
