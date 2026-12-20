@@ -1,21 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS, loadSettings, normalizeSettings, saveSettings } from "./settings.js";
 
-function createLocalStorage(initial = {}) {
-  const values = new Map(Object.entries(initial));
-  return {
-    getItem: vi.fn((key) => values.has(key) ? values.get(key) : null),
-    setItem: vi.fn((key, value) => values.set(key, value)),
-  };
-}
-
 beforeEach(() => {
-  delete globalThis.chrome;
+  vi.stubGlobal("fetch", vi.fn());
 });
 
 afterEach(() => {
-  delete globalThis.localStorage;
-  delete globalThis.chrome;
+  vi.unstubAllGlobals();
 });
 
 describe("normalizeSettings", () => {
@@ -47,42 +38,44 @@ describe("normalizeSettings", () => {
 });
 
 describe("loadSettings", () => {
-  it("returns defaults when local storage is missing", async () => {
-    globalThis.localStorage = createLocalStorage();
+  it("returns defaults when the settings endpoint is unavailable", async () => {
+    fetch.mockResolvedValue({ ok: false });
     await expect(loadSettings()).resolves.toEqual(DEFAULT_SETTINGS);
   });
 
-  it("returns defaults for corrupt JSON", async () => {
-    globalThis.localStorage = createLocalStorage({ settings: "{bad json" });
+  it("returns defaults for an invalid JSON response", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => { throw new Error("invalid JSON"); }),
+    });
     await expect(loadSettings()).resolves.toEqual(DEFAULT_SETTINGS);
   });
 
-  it("loads and normalizes valid stored settings", async () => {
-    globalThis.localStorage = createLocalStorage({
-      settings: JSON.stringify({
+  it("loads and normalizes valid server settings", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => ({
         defaultLevel: "strong",
         skipTypes: ["phone"],
         unknown: "ignored",
-      }),
+      })),
     });
     await expect(loadSettings()).resolves.toEqual({
       defaultLevel: "strong",
       skipTypes: ["phone"],
     });
   });
-
-  it("returns defaults for missing Chrome storage", async () => {
-    globalThis.chrome = {
-      storage: { local: { get: vi.fn(async () => ({})) } },
-    };
-    await expect(loadSettings()).resolves.toEqual(DEFAULT_SETTINGS);
-  });
 });
 
 describe("saveSettings", () => {
   it("saves normalized settings", async () => {
-    const storage = createLocalStorage();
-    globalThis.localStorage = storage;
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => ({
+        defaultLevel: "light",
+        skipTypes: ["screen"],
+      })),
+    });
 
     await expect(saveSettings({
       defaultLevel: "light",
@@ -91,24 +84,23 @@ describe("saveSettings", () => {
       defaultLevel: "light",
       skipTypes: ["screen"],
     });
-    expect(storage.setItem).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+    });
   });
 
   it("does not write invalid skipTypes", async () => {
-    const storage = createLocalStorage();
-    globalThis.localStorage = storage;
-
     await expect(saveSettings({ defaultLevel: "strong", skipTypes: "face" }))
       .rejects.toThrow("Invalid settings");
-    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("rejects when local storage cannot be written", async () => {
-    globalThis.localStorage = {
-      setItem: vi.fn(() => { throw new Error("storage unavailable"); }),
-    };
+  it("rejects when the settings endpoint cannot be written", async () => {
+    fetch.mockResolvedValue({ ok: false });
 
     await expect(saveSettings({ defaultLevel: "strong", skipTypes: [] }))
-      .rejects.toThrow("storage unavailable");
+      .rejects.toThrow("Can't save settings.");
   });
 });

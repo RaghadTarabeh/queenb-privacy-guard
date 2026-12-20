@@ -26,6 +26,30 @@ function validReport(report) {
   return report.riskLevel === levels[highest];
 }
 
+export async function getSettings() {
+  try {
+    const res = await fetch(`${API_URL}/api/settings`);
+    if (!res.ok) throw new Error();
+    return await res.json();
+  } catch {
+    throw new ScanError("Can't reach settings. Using the default settings.");
+  }
+}
+
+export async function putSettings(settings) {
+  try {
+    const res = await fetch(`${API_URL}/api/settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    });
+    if (!res.ok) throw new Error();
+    return await res.json();
+  } catch {
+    throw new ScanError("Can't save settings.");
+  }
+}
+
 // allowExternalAI: the user ticked "Deeper check with online AI" for THIS scan.
 // Only then may the server send the photo to OpenAI.
 // signal: cancels this request when the user chooses another photo.
