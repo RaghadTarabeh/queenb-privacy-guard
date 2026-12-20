@@ -1,4 +1,4 @@
-// When both readers saw only whitespace or a clock, look for short bands
+// For blank readings or missing rows, look for short bands
 // of repeated horizontal intensity changes. Ignore broad fills and rules.
 export function textBands({data,info:{width,height,channels}}) {
   const bands = [];
@@ -27,7 +27,7 @@ export function textBands({data,info:{width,height,channels}}) {
     if (h<5 || h>58 || w<65 || w>850 || w/h<3) continue;
     const left=Math.max(0,b.left-16), top=Math.max(0,b.start-6);
     const rect={left,top,width:Math.min(width,b.right+12)-left,height:Math.min(height,b.end+8)-top};
-    const scale=h<18?3:2;
+    const scale=h<22?3:2;
     if (rect.width*rect.height*scale*scale>440000) continue;
     regions.push({...rect,scale});
     if (regions.length===2) break;

@@ -44,12 +44,28 @@ for (const [language, first, second] of [
   test(language + " nearby address fragments", () => {
     const parts = locateLines([line(first), line(second, 46, 72)], size);
     assert.deepEqual(parts.map(f => f.type), ["address", "address"]);
-    assert.equal(parts[1].box.width.toFixed(3), "0.096");
+    assert.equal(parts[1].box.width.toFixed(3), "0.088");
     assert.equal(parts[1].confidence, 0.72);
   });
   test(language + " distant rows and separate columns", () => {
     assert.deepEqual(locateLines([line(first), line(second, 140)], size), []);
     assert.deepEqual(locateLines([line(first), line([[second[0][0], 220]], 46)], size), []);
+  });
+}
+for (const [type, tokens] of [
+  ["street_sign", [["Nimbus", 70], ["Avenue", 120]]],
+  ["address", [["רחוב", 170], ["העננים", 120], ["15", 70]]],
+  ["school", [["مدرسة", 120], ["الورود", 70]]],
+  ["house_number", [["Building", 70], ["Number", 120], ["48", 170]]],
+  ["package_label", [["Shipping", 70], ["Label", 120]]],
+]) {
+  test(type + " covers every word with only a two-pixel margin", () => {
+    const results = locateLines([line(tokens)], size);
+    assert.deepEqual(results.map(f => f.type), [type]);
+    const { x, y, width, height } = results[0].box;
+    assert.deepEqual([x * size.width, y * size.height,
+      (x + width) * size.width, (y + height) * size.height].map(Math.round),
+    [68, 18, Math.max(...tokens.map(([, left]) => left)) + 42, 42]);
   });
 }
 test("clip edges, reject invalid geometry and missing confidence", () => {
