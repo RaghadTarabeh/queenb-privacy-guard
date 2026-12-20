@@ -1,19 +1,26 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ImageUploader from "./components/ImageUploader.jsx";
 import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
+import SettingsPanel from "./components/SettingsPanel.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
-import { BLUR_LEVELS } from "./utils/blur.js";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.js";
 
-function createDetectedAreas(findings) {
+function createDetectedAreas(
+  findings,
+  level = DEFAULT_SETTINGS.defaultLevel,
+  skipTypes = DEFAULT_SETTINGS.skipTypes,
+) {
   return findings
     .filter((finding) => finding.box)
     .map((finding, index) => ({
       id: `auto-${index}`,
       box: finding.box,
       type: finding.label || "Sensitive area",
+      findingType: finding.type,
       source: "auto",
-      level: BLUR_LEVELS.SOLID,
+      level,
+      blurred: !skipTypes.includes(finding.type),
     }));
 }
 
@@ -26,10 +33,40 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
   const [allowExternalAI, setAllowExternalAI] = useState(false); // off until the user ticks it
+  const [settings, setSettings] = useState(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const settingsButtonRef = useRef(null);
+  const savedNoteRef = useRef(null);
+  const savedNoteTimerRef = useRef(null);
 
   // Ask the server once whether the online AI check is offered
   useEffect(() => {
     getServerInfo().then((info) => setVisionAvailable(info.visionAvailable));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadSettings().then((loadedSettings) => {
+      if (active) setSettings(loadedSettings);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
+
+  const handleSettingsSave = useCallback(async (draft) => {
+    const savedSettings = await saveSettings(draft);
+    setSettings(savedSettings);
+    setIsSettingsOpen(false);
+
+    const note = savedNoteRef.current;
+    if (note) {
+      clearTimeout(savedNoteTimerRef.current);
+      note.classList.add("is-visible");
+      savedNoteTimerRef.current = setTimeout(() => note.classList.remove("is-visible"), 1500);
+    }
   }, []);
 
   async function handleSelect(file) {
@@ -51,7 +88,13 @@ export default function App() {
       }
       // Keep the request flag with this result, independent of the next checkbox.
       setReport({ ...nextReport, visionRequested: consent });
-      setAreas(createDetectedAreas(nextReport.findings));
+      setAreas(createDetectedAreas(
+        nextReport.findings,
+        settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel,
+        Array.isArray(settings?.skipTypes)
+          ? settings.skipTypes
+          : DEFAULT_SETTINGS.skipTypes,
+      ));
     } catch (err) {
       setError(err instanceof ScanError ? err.message
         : "We couldn't check this photo. Choose it again to retry.");
@@ -79,10 +122,39 @@ export default function App() {
 
   return (
     <main className={report ? "app has-results" : "app"}>
-      <header>
-        <h1>👑 QueenB Privacy Guard</h1>
-        <p>Check your photo before you post it</p>
+      <header className="app-header">
+        <div className="app-header-title">
+          <h1>👑 QueenB Privacy Guard</h1>
+          <p>Check your photo before you post it</p>
+        </div>
+        <div className="settings-action">
+          <button
+            ref={settingsButtonRef}
+            className="settings-trigger"
+            type="button"
+            aria-label="Settings"
+            aria-expanded={isSettingsOpen}
+            aria-controls="settings-panel"
+            disabled={!settings}
+            onClick={() => setIsSettingsOpen((open) => !open)}
+          >
+            <span aria-hidden="true">⚙</span>
+          </button>
+          <span ref={savedNoteRef} className="settings-saved-note" role="status" aria-live="polite">
+            Saved
+          </span>
+        </div>
       </header>
+
+      {settings && (
+        <SettingsPanel
+          settings={settings}
+          isOpen={isSettingsOpen}
+          onSave={handleSettingsSave}
+          onClose={closeSettings}
+          triggerRef={settingsButtonRef}
+        />
+      )}
 
       <ImageUploader
         onSelect={handleSelect}
@@ -99,6 +171,7 @@ export default function App() {
           <ImagePreview
             imageUrl={imageUrl}
             areas={areas}
+            defaultLevel={settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel}
             onAreasChange={updateAreas}
             onUndo={undo}
             onClearAll={clearAll}
