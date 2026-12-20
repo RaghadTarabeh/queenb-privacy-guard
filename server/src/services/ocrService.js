@@ -87,12 +87,22 @@ export async function ocrAnalyze(buffer) {
         findings.push(...locateLines(paragraph.lines || [], info, evidence));
       }
     }
-    if (pass === "signs" && side <= 480 && before === findings.length &&
-        /\p{Script=Arabic}/u.test(data.text)) {
+    if (pass === "signs" && side <= 480 && before === findings.length) {
+      const lines = linesOf(data);
+      // A fallback font can make the entire Arabic caption read as short
+      // Latin fragments. Only reconsider an isolated, rejected line.
+      const fragmented = !findings.length && lines.length === 1 &&
+        lines[0].confidence < MIN_CONFIDENCE && /^(?:\p{L}{1,3}\s+){1,5}\p{L}{1,3}$/u.test(data.text.trim());
+      if (!fragmented && !/\p{Script=Arabic}/u.test(data.text)) continue;
       const retry = await sharp(buffer).rotate()
         .resize({ width: Math.round(side * 1.5), height: Math.round(side * 1.5), fit: "inside" })
         .grayscale().threshold(225).png().toBuffer({ resolveWithObject: true });
-      const second = await use(worker => worker.recognize(retry.data, {}, { blocks: true }));
+      // Segmentation may split one physical row into overlapping lines.
+      const rows = lines.map(line => bounds(line.words || []));
+      const singleRow = rows.length && rows.every(Boolean) &&
+        Math.max(...rows.map(b => b.y0)) < Math.min(...rows.map(b => b.y1));
+      const options = singleRow ? { tessedit_pageseg_mode: "7" } : {};
+      const second = await use(worker => worker.recognize(retry.data, options, { blocks: true }));
       for (const block of second.data.blocks || []) {
         for (const paragraph of block.paragraphs || []) {
           findings.push(...locateLines(paragraph.lines || [], retry.info, evidence));
@@ -233,15 +243,23 @@ async function retryLines(passes, findings, image, size, evidence) {
   const start = performance.now();
   for (const [i, { use, pass }] of readers.entries()) {
     for (const line of linesOf(passes[i].value.data)) {
+      // In a mixed document the reader can substitute another script for
+      // the RTL street marker. Require a complete sign on the second read.
+      const weakCaption = pass === "signs" && findings.length > 0 &&
+        line.confidence < 60 && /[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(line.text) &&
+        line.words?.length >= 2 && line.words.length <= 4;
       const type = pass === "numbers" && /[\w.+-]\s*@\s*[a-z0-9]/i.test(line.text) ? "email"
         : pass === "signs" && /\p{Script=Hebrew}+\s+\d+\s+\p{Script=Hebrew}+/u.test(line.text) ? "school"
+        : weakCaption ? "street_sign"
         : null;
       if (!type) continue;
       const region = normalizedBox(line.words || [], size);
-      if (!region || findings.some(f => f.type === type && iou(f.box, region) > 0.1)) continue;
+      if (!region || findings.some(f => (type === "street_sign" || f.type === type) && iou(f.box, region) > 0.1)) continue;
       const { x0, y0, x1, y1 } = bounds(line.words);
       const left = Math.max(0, x0 - 12), top = Math.max(0, y0 - 12);
-      const width = Math.min(size.width, x1 + 12) - left;
+      // A truncated leading RTL word can extend past the reported right edge.
+      const rightPad = type === "street_sign" ? Math.max(12, 3 * (y1 - y0)) : 12;
+      const width = Math.min(size.width, x1 + rightPad) - left;
       const height = Math.min(size.height, y1 + 12) - top;
       if (width > 1200 || height > 180) continue;
       const key = JSON.stringify([pass,left,top,width,height,line.baseline]);
