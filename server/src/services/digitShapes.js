@@ -93,6 +93,37 @@ function hasRtlMobileSpacing(parts) {
   return boundary >= 2 * median && interior < 2 * median && boundary - interior >= 2;
 }
 
+// A faint antialiasing bridge can merge two full-height digits in a
+// column projection. A stricter mask can only remove ink, so every new
+// component must belong to one original span, in the same reading order.
+function splitPhonePair(parts, pixels, width, height, mid, light, range) {
+  const tallest = Math.max(...parts.map(p => p.h));
+  const widest = parts.reduce((a, b) => a.w > b.w ? a : b);
+  const peers = parts.filter(p => p !== widest);
+  if (widest.h < tallest * .6 || widest.w < 1.5 * Math.max(...peers.map(p => p.w))) return null;
+
+  const threshold = mid + (light ? -1 : 1) * range / 8;
+  const core = pixels.map(v => Number((v > threshold) !== light));
+  const refined = components(core, width, height);
+  if (refined.length !== 11) return null;
+  for (const p of parts) {
+    const children = refined.filter(c => c.left >= p.left && c.right <= p.right);
+    const [a, b] = children;
+    if (p !== widest) {
+      // In particular a disappearing zero must not offset a second split.
+      if (children.length !== 1 || a.w * 2 < p.w || a.h * 2 < p.h) return null;
+      continue;
+    }
+    if (children.length !== 2 || Math.min(a.w, b.w) < p.w / 4 ||
+        Math.min(a.h, b.h) < tallest * .45 ||
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) + 1 < Math.min(a.h, b.h) / 2) return null;
+  }
+  // The physical RTL layout must be seven digits, a dash, then the prefix.
+  const dash = refined[7];
+  if (dash.w <= 2 * dash.h || dash.h >= tallest * .3) return null;
+  return { refined, widest };
+}
+
 export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame, labelType }={}) {
   const left=Math.max(0,b.x0-3), top=Math.max(0,b.y0-3);
   const width=Math.min(size.width,b.x1+3)-left, height=Math.min(size.height,b.y1+3)-top;
@@ -151,17 +182,26 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
       parts.shift();
     }
   }
-  const maxH=Math.max(...parts.map(p=>p.h));
+  const original = parts;
+  const split = arabicPhone && parts.length === 10
+    ? splitPhonePair(parts, pixels, width, height, mid, light, high - low) : null;
+  let maxH=Math.max(...parts.map(p=>p.h));
   if (maxH<8) return null;
   const dash=p=>p.w>2*p.h && p.h<maxH*.3;
   // Unlabelled RTL numbers need stronger evidence than labelled lines.
   // Require a separator and a complete run of separately readable glyphs.
-  if(arabicPhone && (![10,11].includes(parts.length)||parts.filter(dash).length!==1))return null;
+  if(arabicPhone && !split && (![10,11].includes(parts.length)||parts.filter(dash).length!==1))return null;
   let samples=await (atlas ??= references().catch(()=>[]));
   if(arabicPhone){
     const small=await (smallAtlas ??= references(["Arial","Tahoma","Segoe UI"]
       .flatMap(font=>[14,20,28].map(px=>font+" "+px))).catch(()=>[]));
     samples=samples.concat(small);
+    // Do not reinterpret an already readable landline as a mobile number.
+    if (split && !classify(split.widest, samples)) {
+      parts = split.refined;
+      maxH = Math.max(...parts.map(p => p.h));
+    }
+    if (maxH < 8 || parts.filter(dash).length !== 1) return null;
   }
   const groups=[""];
   const labelledId = labelType === "id_number" && parts.length === 9;
@@ -188,6 +228,7 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     prev=p;
   }
   if(arabicPhone && (groups.length!==2 || groups[0].length!==7))return null;
+  if (parts !== original && !/^05\d$/.test(groups[1])) return null;
   if (ties) {
     // Never count an inferred glyph as evidence for another. The caller
     // still checks the full labelled number (including the ID checksum).
@@ -206,7 +247,8 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   return {
     similarity,
     digits: (arabic > parts.length/2 ? groups.reverse() : groups).join(""),
-    bbox: { x0:left+parts[0].left, x1:left+parts.at(-1).right+1,
-      y0:top+Math.min(...parts.map(p=>p.top)), y1:top+Math.max(...parts.map(p=>p.bottom))+1 },
+    // The stricter mask is for reading only. Keep the full original ink.
+    bbox: { x0:left+original[0].left, x1:left+original.at(-1).right+1,
+      y0:top+Math.min(...original.map(p=>p.top)), y1:top+Math.max(...original.map(p=>p.bottom))+1 },
   };
 }

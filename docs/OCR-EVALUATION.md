@@ -37,6 +37,45 @@ the scene, including any surrounding context. Timing includes OCR initialization
 on the first input and excludes rendering and drawing overlays. Per-category
 time covers whole images containing that category and can overlap.
 
+## Connected Arabic phone digits
+
+At small sizes, antialiasing can fill the gap between two numerals in the
+column projection. In the reported Linux contact case, a single wide span
+failed glyph classification. Ten spans can also represent a valid landline
+with a dash, so the count alone cannot justify splitting a digit.
+
+Only the Arabic phone reader considers a second mask for ten spans. The
+widest span must be at least 1.5 times as wide as every peer and at least
+60% of the tallest span's height. The reader moves the midpoint threshold
+toward the ink by one eighth of the intensity range, using the same crop.
+This adds no Tesseract calls. A readable wide glyph keeps its original
+segmentation.
+
+The new mask must produce eleven spans. Only the wide span may split, into
+two substantial, vertically overlapping shapes. Every other span, including
+each small zero dot, must retain a single core with at least half its width
+and height. The reader requires seven subscriber digits, a thin horizontal
+dash and a three-digit mobile prefix beginning with 05 in visual order.
+The existing Arabic glyph checks (maximum distance 0.24 and uniqueness
+margin 0.035), RTL group reversal and phone validation still apply. The
+masking box uses the original ink extent, including faint edges.
+
+Solid joins, multiple merges, disappearing dots and unclear separators
+can still prevent recovery. The reader does not infer missing digits.
+
+Run from `server` with local OCR models installed.
+
+```sh
+node --experimental-test-module-mocks --test test/connectedPhone.test.js test/contactPhone.test.js test/labelledDigits.test.js
+node test/fixtures/contactPhone.js
+```
+
+The connected-phone test simulates the reported Linux widths with fixed
+glyph masks and mocked OCR proposals. It checks both contrast polarities,
+colored contacts, masking, full bounds, call counts and rejection of noise.
+The contact fixture runner uses native rendering and real local OCR,
+including `hold-10`. Run it on Linux to verify the platform-specific result.
+
 ## Location box refinement (Issue #10)
 
 Tesseract can recognize both words on an Arabic sign while reporting word
