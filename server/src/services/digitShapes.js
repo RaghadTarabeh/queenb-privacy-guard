@@ -35,10 +35,10 @@ function components(data, width, height) {
   return parts;
 }
 
-let atlas;
-async function references() {
+let atlas, smallAtlas;
+async function references(fonts=["Arial 32","Tahoma 40","Arial 48"]) {
   const samples=[];
-  for (const font of ["Arial 32","Tahoma 40","Arial 48"]) {
+  for (const font of fonts) {
     // Isolate each digit so bidi layout cannot reorder the atlas.
     for (const text of "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹0123456789") {
       const {data,info}=await sharp({text:{text,font,rgba:true}})
@@ -68,11 +68,18 @@ function classify(part, samples) {
   return {similarity:1-best, digit:String(scores.indexOf(best)), arabic:bestArabic < bestWestern};
 }
 
-export async function readDigitGroups(image, size, b) {
+export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame }={}) {
   const left=Math.max(0,b.x0-3), top=Math.max(0,b.y0-3);
   const width=Math.min(size.width,b.x1+3)-left, height=Math.min(size.height,b.y1+3)-top;
   if (width<5 || height<9 || width>800 || height>96) return null;
-  const pixels=await sharp(image).extract({left,top,width,height}).grayscale().raw().toBuffer();
+  let pixels;
+  if(frame){
+    pixels=Buffer.alloc(width*height);
+    for(let y=0;y<height;y++){
+      const start=(top+y)*size.width+left;
+      frame.copy(pixels,y*width,start,start+width);
+    }
+  } else pixels=await sharp(image).extract({left,top,width,height}).grayscale().raw().toBuffer();
   let low=255, high=0;
   for (const v of pixels) {low=Math.min(low,v);high=Math.max(high,v);}
   if (high-low<60) return null;
@@ -81,14 +88,23 @@ export async function readDigitGroups(image, size, b) {
   if (!parts.length || parts.length>24) return null;
   const maxH=Math.max(...parts.map(p=>p.h));
   if (maxH<8) return null;
-  const samples=await (atlas ??= references().catch(()=>[]));
+  const dash=p=>p.w>2*p.h && p.h<maxH*.3;
+  // Unlabelled RTL numbers need stronger evidence than labelled lines.
+  // Require a separator and a complete run of separately readable glyphs.
+  if(arabicPhone && (![10,11].includes(parts.length)||parts.filter(dash).length!==1))return null;
+  let samples=await (atlas ??= references().catch(()=>[]));
+  if(arabicPhone){
+    const small=await (smallAtlas ??= references(["Arial","Tahoma","Segoe UI"]
+      .flatMap(font=>[14,20,28].map(px=>font+" "+px))).catch(()=>[]));
+    samples=samples.concat(small);
+  }
   const groups=[""];
   let prev, arabic=0, similarity=1;
   for (const p of parts) {
-    if (p.w>2*p.h && p.h<maxH*.3) { prev=undefined; continue; }
+    if (dash(p)) { prev=undefined; continue; }
     if (groups.at(-1) && (!prev || p.left-prev.right>maxH*.8)) groups.push("");
     const result=classify(p,samples);
-    if (!result) return null;
+    if (!result || (arabicPhone && !result.arabic)) return null;
     similarity=Math.min(similarity,result.similarity);
     if (result.arabic) arabic++;
     const {digit}=result;
@@ -96,6 +112,7 @@ export async function readDigitGroups(image, size, b) {
     groups[groups.length-1]+=digit;
     prev=p;
   }
+  if(arabicPhone && (groups.length!==2 || groups[0].length!==7))return null;
   // Restore RTL group order only for Arabic-script groups. Never reverse digits.
   return {
     similarity,

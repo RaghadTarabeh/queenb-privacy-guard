@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { cases, safe, barcodeScene } from "./barcodeScene.js";
+import { mock } from "node:test";
+import { once } from "node:events";
+import express from "express";
+import { barcodeAnalyze } from "../../src/services/barcodeService.js";
+import { buildReport } from "../../src/services/riskService.js";
+import { errorHandler } from "../../src/middleware/errorHandler.js";
+
+Object.assign(process.env, { AI_PROVIDER: "tesseract", VISION_ENABLED: "false", OPENAI_API_KEY: "", MONGO_URI: "" });
+const writes = [], logs = [];
+mock.module(new URL("../../src/config/db.js", import.meta.url), { exports: { isDBConnected: () => true } });
+mock.module(new URL("../../src/models/Scan.js", import.meta.url), { exports: { default: {
+  async create(summary) { writes.push(summary); return { _id: "mock-scan" }; },
+} } });
+for (const method of ["log", "info", "warn", "error", "debug"]) {
+  mock.method(console, method, (...args) => logs.push(args));
+}
+
+let stage = "setup";
+async function verify() {
+  const app = express();
+  app.use("/api/scans", (await import("../../src/routes/scanRoutes.js")).default);
+  app.get("/test-error", () => { throw new Error(cases[0][1]); });
+  app.use(errorHandler);
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const image = await barcodeScene();
+  stage = "service";
+  const hits = await barcodeAnalyze(image);
+  safe(hits);
+  stage = "code count " + hits.length;
+  assert.equal(hits.length, cases.length);
+  const ordered = [];
+  for (const [i, [type]] of cases.entries()) {
+    stage = "service " + type;
+    const hit = hits.find(h => h.type === type &&
+      Math.floor((h.box.x+h.box.width/2)*2) === i%2 &&
+      Math.floor((h.box.y+h.box.height/2)*4) === Math.floor(i/2));
+    ordered.push(hit);
+    const { x, y, width, height } = hit.box;
+    assert.deepEqual(hit, { type, source: "barcode", confidence: 1, box: { x, y, width, height } });
+    assert.ok(x >= 0 && y >= 0 && width > 0 && height > 0 && x+width <= 1.001 && y+height <= 1.001);
+    assert.equal(Math.floor((x+width/2)*2), i%2);
+    assert.equal(Math.floor((y+height/2)*4), Math.floor(i/2));
+  }
+  stage = "merged findings";
+  const { mergeFindings } = await import("../../src/services/aiService.js");
+  const merged = mergeFindings(hits, []);
+  safe(merged);
+  assert.deepEqual(merged, hits);
+  stage = "risk report";
+  const risk = buildReport({ metadata: {}, aiFindings: merged });
+  safe(risk);
+  assert.equal(risk.findings.length, cases.length);
+  stage = "HTTP";
+  const form = new FormData();
+  form.append("image", new Blob([image], { type: "image/png" }), "synthetic.png");
+  const res = await fetch("http://127.0.0.1:" + server.address().port + "/api/scans", { method: "POST", body: form });
+  const body = await res.text();
+  safe(body);
+  assert.equal(res.status, 200);
+  const report = JSON.parse(body);
+  safe(report);
+  assert.equal(report.riskLevel, "high");
+  assert.equal(report.scanId, "mock-scan");
+  for (const [i, [type, , severity]] of cases.entries()) {
+    stage = "HTTP " + type;
+    const hit = ordered[i];
+    const finding = report.findings.find(f => f.type === type && f.box?.x === hit.box.x && f.box?.y === hit.box.y);
+    const expected = buildReport({ metadata: {}, aiFindings: [{ ...hit, source: "image" }] }).findings[0];
+    const standalone = risk.findings.find(f => f.type === type && f.box.x === hit.box.x && f.box.y === hit.box.y);
+    assert.deepEqual(finding, standalone);
+    assert.deepEqual({ ...finding, tip: expected.tip }, expected);
+    assert.ok(finding.tip === expected.tip || (finding.tip === "" && report.findings.some(f => f.tip === expected.tip)));
+    assert.equal(finding.severity, severity);
+    assert.ok(finding.label && expected.tip);
+  }
+  stage = "summary and logs";
+  assert.deepEqual(writes, [{ riskLevel: "high", findingTypes: [...new Set(report.findings.map(f => f.type))] }]);
+  safe(writes);
+  stage = "error response";
+  const failure = await fetch("http://127.0.0.1:" + server.address().port + "/test-error");
+  assert.equal(failure.status, 500);
+  safe(await failure.text());
+  safe(logs);
+  server.close();
+}
+verify().then(() => process.exit(0), () => {
+  // Do not dump assertion inputs, decoded strings or raw responses on failure.
+  process.stdout.write("Failed privacy check at " + stage, () => process.exit(1));
+});

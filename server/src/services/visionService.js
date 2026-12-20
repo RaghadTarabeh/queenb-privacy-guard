@@ -40,13 +40,18 @@ export function isVisionEnabled() {
   return process.env.VISION_ENABLED === "true" && Boolean(process.env.OPENAI_API_KEY?.trim());
 }
 
-export async function visionAnalyze(buffer, allowExternalAI = false) {
+export async function visionAnalyze(buffer, allowExternalAI = false, coverage = {}) {
   if (allowExternalAI !== true) return [];
+  // Fail closed until the requested check returns a usable, complete result.
+  coverage.vision = "failed";
   try {
     const openai = getClient();
-    if (!openai) return [];
+    if (!openai) {
+      coverage.vision = "skipped";
+      return [];
+    }
 
-  // Turn the photo the right way and make it smaller, so the boxes match what the user sees
+    // Turn the photo the right way and make it smaller, so the boxes match what the user sees
     const image = await sharp(buffer)
       .rotate()
       .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
@@ -68,11 +73,11 @@ export async function visionAnalyze(buffer, allowExternalAI = false) {
       text: { format: { type: "json_schema", name: "privacy_objects", schema: SCHEMA, strict: true } },
     });
 
-    if (response.status !== "completed") return [];
-    const { objects } = JSON.parse(response.output_text);
-    if (!Array.isArray(objects)) return [];
-    return objects
-      .filter(validObject)
+    if (response.status !== "completed" || response.error || typeof response.output_text !== "string") return [];
+    const payload = JSON.parse(response.output_text);
+    if (!Array.isArray(payload?.objects) || Object.keys(payload).length !== 1) return [];
+    const objects = payload.objects.filter(validObject);
+    const findings = objects
       .map((o) => ({
         type: o.type,
         text: o.type.replaceAll("_", " "),
@@ -80,9 +85,11 @@ export async function visionAnalyze(buffer, allowExternalAI = false) {
         confidence: o.confidence,
         source: "vision",
       }));
+    // Keep usable detections even if another item was malformed.
+    if (objects.length === payload.objects.length) coverage.vision = "ok";
+    return findings;
   } catch {
-    // Never break the whole scan because of OpenAI (no credit, no internet, timeout...)
-    console.warn("Vision check skipped.");
+    // Provider exceptions can include request data. Return only the status.
     return [];
   }
 }

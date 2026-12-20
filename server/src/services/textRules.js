@@ -30,6 +30,8 @@ const RULES = [
     validate: (_, digits, prefix) => !idLabel.test(prefix) && !/^(\d)\1+$/.test(digits.slice(-7)) },
   { type: "license_plate", regex: /(?<!\w)(?:\d{2}[ -]\d{3}[ -]\d{2}|\d{3}[ -]\d{2}[ -]\d{3}|\d{7,8})(?!\w)/g,
     validate: (s, _, prefix) => !idLabel.test(prefix) && (/[ -]/.test(s) || plateLabel.test(prefix)) },
+  // Some RTL layouts put the house number first in OCR reading order.
+  { type: "address", regex: /^\d{1,4}\s+(?:רחוב|רח['׳]|שדרות|שד['׳])(?:\s+[\p{Script=Hebrew}'׳-]{2,24}){1,3}$/gu },
   { type: "address", regex: /(?<!\p{L})(?:רחוב|רח['׳]|שדרות|שד['׳]|דרך|סמטת|شارع|طريق|جادة|الشارع)\s+(?:[\p{L}'׳-]{2,24}\s+){1,3}\d{1,4}(?!\d)/gu },
   { type: "address", regex: /\b\d{1,4}\s+(?:[a-z'-]+\s+){1,3}(?:Street|St|Road|Rd|Avenue|Ave)\b|\b(?:[A-Z][a-z'-]*\s+){1,3}(?:Street|Road|Avenue)\s+\d{1,4}\b/gi },
   { type: "address", regex: /(?<!\p{L})(?:House\s+Number|Apartment|מספר\s+בית|דירה|رقم\s+(?:المنزل|البيت)|بناية|شقة)\s*[:#-]?\s*\d{1,4}(?!\d)/giu },

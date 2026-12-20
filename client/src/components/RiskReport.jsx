@@ -124,9 +124,22 @@ function FindingCard({ finding, quantity, advice }) {
 export default memo(function RiskReport({ report, loading = false }) {
   const { findings = [], riskLevel, metadata } = report ?? {};
   const coverage = metadata?.peopleDetection;
-  const incomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
+  const peopleIncomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
     findings.some(f => isWarning(f) || (typeof f.tip === "string" && f.tip.includes(coverageNotice)));
+  const vision = metadata?.coverage?.vision;
+  // An older server may omit coverage. Never confirm a requested check by default.
+  const visionIncomplete = (report?.visionRequested === true || vision != null) && vision !== "ok";
+  const incomplete = peopleIncomplete || visionIncomplete;
   const demo = findings.some(f => f.demo);
+  let warning = "We couldn’t finish checking for faces or people. Check who’s visible before you share.";
+  if (visionIncomplete) {
+    const online = vision === "skipped" ? "The online AI check wasn’t available."
+      : vision === "failed" ? "The online AI check didn’t finish."
+      : "We couldn’t confirm that the online AI check finished.";
+    const local = peopleIncomplete ? " Some checks for faces or people also didn’t finish."
+      : coverage && !demo ? " Local checks ran." : "";
+    warning = online + local + " Review your photo carefully before sharing.";
+  }
   // Sort only this view. The preview still receives the original regions in detection order.
   const rows = findings.map((finding, index) => ({ finding, index }))
     .filter(({ finding }) => !isWarning(finding))
@@ -134,7 +147,7 @@ export default memo(function RiskReport({ report, loading = false }) {
   const count = rows.length;
   const showSafe = !incomplete && !demo && !count && riskLevel === "safe";
   // A standalone coverage warning is scored low by the server, even with zero detections.
-  const warningOnly = incomplete && !count && riskLevel === "low" && findings.some(isWarning);
+  const warningOnly = incomplete && !count;
   return <div className={report ? styles.report : undefined}>
     <div role="status" aria-atomic="true">
       <ScanStatus loading={loading} />
@@ -143,7 +156,7 @@ export default memo(function RiskReport({ report, loading = false }) {
           <h2><Icon name={incomplete ? "alert" : "scan"} />{incomplete ? "Scan incomplete" : "Privacy scan results"}</h2>
           {riskLevel !== "safe" && !warningOnly && <RiskBadge level={riskLevel} overall />}
         </div>
-        {incomplete && <p className={styles.warning}>We couldn’t finish checking for faces or people. Check who’s visible before you share.</p>}
+        {incomplete && <p className={styles.warning}><bdi>{warning}</bdi></p>}
         {showSafe && <p className={styles.clear}><Icon name="check" />No sensitive information detected.</p>}
         {count > 0 && <p><bdi>{count}{count === 1 ? " finding to review" : " findings to review"}</bdi></p>}
         {!count && !showSafe && !incomplete && <p>No findings to show.</p>}

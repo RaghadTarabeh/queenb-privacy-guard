@@ -94,6 +94,9 @@ export default function App() {
           ? settings.skipTypes
           : DEFAULT_SETTINGS.skipTypes,
       ));
+      // Keep the request flag with this result, independent of the next checkbox.
+      setReport({ ...nextReport, visionRequested: consent });
+      setAreas(createDetectedAreas(nextReport.findings));
     } catch (err) {
       setError(err instanceof ScanError ? err.message
         : "We couldn't check this photo. Choose it again to retry.");
