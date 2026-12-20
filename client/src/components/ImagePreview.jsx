@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLUR_LEVELS, drawWithBlur, downloadCanvas } from "../utils/blur.js";
+import { drawWithBlur, downloadCanvas } from "../utils/blur.js";
 import BlurPopover from "./BlurPopover.jsx";
 
 const MIN_DRAG_SIZE = 0.01;
@@ -21,17 +21,26 @@ function getDragBox(start, end) {
   };
 }
 
-function createManualArea(box, id) {
+export function createManualArea(box, id, level) {
   return {
     id,
     box,
     type: "Manual area",
     source: "manual",
-    level: BLUR_LEVELS.SOLID,
+    level,
+    blurred: true,
   };
 }
 
-export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, canUndo }) {
+export default function ImagePreview({
+  imageUrl,
+  areas,
+  onAreasChange,
+  onUndo,
+  onClearAll,
+  canUndo,
+  defaultLevel,
+}) {
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
   const canvasWrapRef = useRef(null);
@@ -64,7 +73,7 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
 
     if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
 
-    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`);
+    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
     activeTriggerRef.current = null;
     onAreasChange([...areas, newArea]);
     setOpenAreaId(newArea.id);
@@ -79,8 +88,10 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
 
   function selectLevel(level) {
     if (!openArea) return;
-    if (openArea.level !== level) {
-      onAreasChange(areas.map((area) => (area.id === openArea.id ? { ...area, level } : area)));
+    if (openArea.level !== level || openArea.blurred === false) {
+      onAreasChange(areas.map((area) => (
+        area.id === openArea.id ? { ...area, level, blurred: true } : area
+      )));
     }
     closePopover(true);
   }
@@ -106,7 +117,7 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
         {areas.map((area) => (
           <button
             key={area.id}
-            className={`box${openAreaId === area.id ? " is-selected" : ""}`}
+            className={`box${area.blurred === false ? " is-marked" : ""}${openAreaId === area.id ? " is-selected" : ""}`}
             style={{
               left: `${area.box.x * 100}%`,
               top: `${area.box.y * 100}%`,
@@ -114,7 +125,7 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
               height: `${area.box.height * 100}%`,
             }}
             type="button"
-            aria-label={`${area.type}: ${area.level} blur. Click to change.`}
+            aria-label={`${area.type}: ${area.blurred === false ? "marked but not blurred" : `${area.level} blur`}. Click to change.`}
             aria-controls="blur-popover"
             aria-expanded={openAreaId === area.id}
             onClick={(event) => {
@@ -135,11 +146,27 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
         )}
       </div>
 
-      <p className="hint">Click a frame to choose its blur level. Drag on the photo to add an area.</p>
+      <p className="hint">
+        {areas.length
+          ? "Click a frame to choose its blur level. Drag on the photo to add an area."
+          : "No areas are hidden. Drag on the photo to add one."}
+      </p>
 
       <div className="actions">
-        <button type="button" onClick={onUndo} disabled={!canUndo}>
+        <button type="button" className="secondary" onClick={onUndo} disabled={!canUndo}>
           Undo
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            activeTriggerRef.current = null;
+            closePopover();
+            onClearAll();
+          }}
+          disabled={!areas.length}
+        >
+          Clear all
         </button>
         <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
           Download safe photo
