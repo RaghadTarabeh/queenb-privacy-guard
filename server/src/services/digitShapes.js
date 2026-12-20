@@ -80,6 +80,19 @@ function tiedFive(part, samples) {
     ? arabic : null;
 }
 
+// The height-based split can miss both spaces in a tightly set RTL mobile.
+// Compare the two expected boundaries with the seven within-group gaps.
+function hasRtlMobileSpacing(parts) {
+  if (parts.length !== 10) return false;
+  const gaps = parts.slice(1).map((part, i) => part.left - parts[i].right);
+  if (!gaps.every(gap => Number.isFinite(gap) && gap > 0)) return false;
+  const median = [...gaps].sort((a, b) => a - b)[4];
+  const boundary = Math.min(gaps[3], gaps[6]);
+  const interior = Math.max(...gaps.filter((_, i) => i !== 3 && i !== 6));
+  // A one-pixel difference could just be antialiasing at the cutoff.
+  return boundary >= 2 * median && interior < 2 * median && boundary - interior >= 2;
+}
+
 export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame, labelType }={}) {
   const left=Math.max(0,b.x0-3), top=Math.max(0,b.y0-3);
   const width=Math.min(size.width,b.x1+3)-left, height=Math.min(size.height,b.y1+3)-top;
@@ -180,6 +193,10 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     // still checks the full labelled number (including the ID checksum).
     if (clearArabic < 8 || clearArabic + ties !== parts.length) return null;
     if (labelledId && groups.length !== 1) return null;
+    if (labelledMobile && groups.length === 1 && hasRtlMobileSpacing(parts)) {
+      const digits = groups[0];
+      groups.splice(0, 1, digits.slice(0, 4), digits.slice(4, 7), digits.slice(7));
+    }
     // Phones have no checksum. Require a full RTL 4-3-3 layout, including
     // an independently read Arabic zero in the mobile prefix.
     if (labelledMobile && !(groups.length === 3 && groups[0].length === 4 &&
