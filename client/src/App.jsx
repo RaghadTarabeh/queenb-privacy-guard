@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import ImageUploader from "./components/ImageUploader.jsx";
 import ImagePreview from "./components/ImagePreview.jsx";
@@ -6,6 +7,9 @@ import SettingsPanel from "./components/SettingsPanel.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
 import { latestScan } from "./utils/latestScan.js";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.js";
+import Advisor from "./components/Advisor.jsx";
+import { LanguageProvider } from "./context/LanguageContext.jsx";
+import LanguageSelector from "./components/LanguageSelector.jsx";
 
 function createDetectedAreas(
   findings,
@@ -41,9 +45,11 @@ export default function App() {
   const savedNoteRef = useRef(null);
   const savedNoteTimerRef = useRef(null);
 
-  // Ask the server once whether the online AI check is offered
+  // Ask the server whether the online AI check is available
   useEffect(() => {
-    getServerInfo().then((info) => setVisionAvailable(info.visionAvailable));
+    getServerInfo().then((info) =>
+      setVisionAvailable(info.visionAvailable)
+    );
   }, []);
 
   useEffect(() => {
@@ -67,7 +73,10 @@ export default function App() {
     if (note) {
       clearTimeout(savedNoteTimerRef.current);
       note.classList.add("is-visible");
-      savedNoteTimerRef.current = setTimeout(() => note.classList.remove("is-visible"), 1500);
+      savedNoteTimerRef.current = setTimeout(
+        () => note.classList.remove("is-visible"),
+        1500
+      );
     }
   }, []);
 
@@ -75,7 +84,9 @@ export default function App() {
     const consent = visionAvailable && allowExternalAI;
     const scan = nextScan();
     setAllowExternalAI(false);
+
     if (imageUrl) URL.revokeObjectURL(imageUrl);
+
     setImageUrl(URL.createObjectURL(file));
     setReport(null);
     setAreas([]);
@@ -84,11 +95,27 @@ export default function App() {
     setLoading(true);
 
     try {
-      const nextReport = await scanImage(file, { allowExternalAI: consent, signal: scan.signal });
+      const nextReport = await scanImage(file, {
+        allowExternalAI: consent,
+        signal: scan.signal,
+      });
+
       // A newer photo was chosen meanwhile: never show this result on it.
       if (!scan.isCurrent()) return;
+
+      // Validate findings before using the scan report.
+      if (
+        !Array.isArray(nextReport?.findings) ||
+        nextReport.findings.some(
+          (f) => !f || typeof f !== "object" || Array.isArray(f)
+        )
+      ) {
+        throw new Error("Invalid report");
+      }
+
       // Keep the request flag with this result, independent of the next checkbox.
       setReport({ ...nextReport, visionRequested: consent });
+
       setAreas(createDetectedAreas(
         nextReport.findings,
         settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel,
@@ -98,8 +125,12 @@ export default function App() {
       ));
     } catch (err) {
       if (!scan.isCurrent()) return;
-      setError(err instanceof ScanError ? err.message
-        : "We couldn't check this photo. Choose it again to retry.");
+
+      setError(
+        err instanceof ScanError
+          ? err.message
+          : "We couldn't check this photo. Choose it again to retry."
+      );
     } finally {
       if (scan.isCurrent()) setLoading(false);
     }
@@ -123,64 +154,80 @@ export default function App() {
   }
 
   return (
-    <main className={report ? "app has-results" : "app"}>
-      <header className="app-header">
-        <div className="app-header-title">
-          <h1>👑 QueenB Privacy Guard</h1>
-          <p>Check your photo before you post it</p>
-        </div>
-        <div className="settings-action">
-          <button
-            ref={settingsButtonRef}
-            className="settings-trigger"
-            type="button"
-            aria-label="Settings"
-            aria-expanded={isSettingsOpen}
-            aria-controls="settings-panel"
-            disabled={!settings}
-            onClick={() => setIsSettingsOpen((open) => !open)}
-          >
-            <span aria-hidden="true">⚙</span>
-          </button>
-          <span ref={savedNoteRef} className="settings-saved-note" role="status" aria-live="polite">
-            Saved
-          </span>
-        </div>
-      </header>
+    <LanguageProvider>
+      <main className={report ? "app has-results" : "app"}>
+        <header className="app-header">
+          <div className="app-header-title">
+            <h1>👑 QueenB Privacy Guard</h1>
+            <p>Check your photo before you post it</p>
+          </div>
 
-      {settings && (
-        <SettingsPanel
-          settings={settings}
-          isOpen={isSettingsOpen}
-          onSave={handleSettingsSave}
-          onClose={closeSettings}
-          triggerRef={settingsButtonRef}
-        />
-      )}
+          <LanguageSelector />
 
-      <ImageUploader
-        onSelect={handleSelect}
-        disabled={loading}
-        visionAvailable={visionAvailable}
-        allowExternalAI={allowExternalAI}
-        onAllowExternalAIChange={setAllowExternalAI}
-      />
+          <div className="settings-action">
+            <button
+              ref={settingsButtonRef}
+              className="settings-trigger"
+              type="button"
+              aria-label="Settings"
+              aria-expanded={isSettingsOpen}
+              aria-controls="settings-panel"
+              disabled={!settings}
+              onClick={() => setIsSettingsOpen((open) => !open)}
+            >
+              <span aria-hidden="true">⚙</span>
+            </button>
+            <span
+              ref={savedNoteRef}
+              className="settings-saved-note"
+              role="status"
+              aria-live="polite"
+            >
+              Saved
+            </span>
+          </div>
+        </header>
 
-      <RiskReport report={report} loading={loading} />
-      {error && <ScanStatus error={error} />}
-      {report && (
-        <div className="scan-photo">
-          <ImagePreview
-            imageUrl={imageUrl}
-            areas={areas}
-            defaultLevel={settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel}
-            onAreasChange={updateAreas}
-            onUndo={undo}
-            onClearAll={clearAll}
-            canUndo={history.length > 0}
+        {settings && (
+          <SettingsPanel
+            settings={settings}
+            isOpen={isSettingsOpen}
+            onSave={handleSettingsSave}
+            onClose={closeSettings}
+            triggerRef={settingsButtonRef}
           />
-        </div>
-      )}
-    </main>
+        )}
+
+        <ImageUploader
+          onSelect={handleSelect}
+          disabled={loading}
+          visionAvailable={visionAvailable}
+          allowExternalAI={allowExternalAI}
+          onAllowExternalAIChange={setAllowExternalAI}
+        />
+
+        <RiskReport report={report} loading={loading} />
+
+        {error && <ScanStatus error={error} />}
+
+        {report && (
+          <>
+            <div className="scan-photo">
+              <ImagePreview
+                imageUrl={imageUrl}
+                areas={areas}
+                defaultLevel={settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel}
+                onAreasChange={updateAreas}
+                onUndo={undo}
+                onClearAll={clearAll}
+                canUndo={history.length > 0}
+              />
+            </div>
+
+            <Advisor report={report} />
+          </>
+        )}
+      </main>
+    </LanguageProvider>
   );
 }
