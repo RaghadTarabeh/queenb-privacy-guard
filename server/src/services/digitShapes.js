@@ -50,6 +50,7 @@ async function references(fonts=["Arial 32","Tahoma 40","Arial 48"]) {
   return samples;
 }
 
+const MARGIN = .035;
 function classify(part, samples) {
   let bestArabic=Infinity, bestWestern=Infinity;
   const scores=Array(10).fill(Infinity);
@@ -64,11 +65,22 @@ function classify(part, samples) {
     scores[s.digit]=Math.min(scores[s.digit],score);
   }
   const best=Math.min(...scores);
-  if (best>.24 || scores.filter(score=>score<best+.035).length!==1) return null;
-  return {similarity:1-best, digit:String(scores.indexOf(best)), arabic:bestArabic < bestWestern};
+  if (best>.24 || scores.filter(score=>score<best+MARGIN).length!==1) return null;
+  return {similarity:1-best, digit:String(scores.indexOf(best)), arabic:bestArabic < bestWestern,
+    clearArabic: bestWestern - bestArabic >= MARGIN};
 }
 
-export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame }={}) {
+// Consider only a cross-script tie. Both readings must independently pass
+// the same distance and uniqueness tests within their respective scripts.
+function tiedFive(part, samples) {
+  const arabic = classify(part, samples.filter(s => s.arabic));
+  if (arabic?.digit !== "5") return null;
+  const western = classify(part, samples.filter(s => !s.arabic));
+  return western?.digit === "0" && Math.abs(arabic.similarity - western.similarity) < MARGIN
+    ? arabic : null;
+}
+
+export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame, labelType }={}) {
   const left=Math.max(0,b.x0-3), top=Math.max(0,b.y0-3);
   const width=Math.min(size.width,b.x1+3)-left, height=Math.min(size.height,b.y1+3)-top;
   if (width<5 || height<9 || width>800 || height>96) return null;
@@ -139,6 +151,9 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     samples=samples.concat(small);
   }
   const groups=[""];
+  const labelledId = labelType === "id_number" && parts.length === 9;
+  const labelledMobile = labelType === "phone" && parts.length === 10;
+  let clearArabic = 0, ties = 0;
   let prev, arabic=0, similarity=1;
   for (const p of parts) {
     if (dash(p)) { prev=undefined; continue; }
@@ -146,7 +161,11 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     // separator mandatory, but allow a full cell between dots.
     const gap = arabicPhone && prev?.h < maxH*.45 ? maxH : maxH*.8;
     if (groups.at(-1) && (!prev || p.left-prev.right>gap)) groups.push("");
-    const result=classify(p,samples);
+    let result=classify(p,samples);
+    if (!result && (labelledId || labelledMobile)) {
+      result = tiedFive(p, samples);
+      ties++;
+    } else if (result?.clearArabic) clearArabic++;
     if (!result || (arabicPhone && !result.arabic)) return null;
     similarity=Math.min(similarity,result.similarity);
     if (result.arabic) arabic++;
@@ -156,6 +175,16 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     prev=p;
   }
   if(arabicPhone && (groups.length!==2 || groups[0].length!==7))return null;
+  if (ties) {
+    // Never count an inferred glyph as evidence for another. The caller
+    // still checks the full labelled number (including the ID checksum).
+    if (clearArabic < 8 || clearArabic + ties !== parts.length) return null;
+    if (labelledId && groups.length !== 1) return null;
+    // Phones have no checksum. Require a full RTL 4-3-3 layout, including
+    // an independently read Arabic zero in the mobile prefix.
+    if (labelledMobile && !(groups.length === 3 && groups[0].length === 4 &&
+        groups[1].length === 3 && /^05\d$/.test(groups[2]))) return null;
+  }
   // Restore RTL group order only for Arabic-script groups. Never reverse digits.
   return {
     similarity,

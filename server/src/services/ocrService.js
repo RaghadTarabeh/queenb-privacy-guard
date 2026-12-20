@@ -344,7 +344,7 @@ async function recoverDigits(data, image, size, findings, evidence) {
     } else if (b.y0 < anchor.y1 - 4 || b.y0 - anchor.y1 > 80 ||
         b.x0 > anchor.x1 || b.x1 < anchor.x0) continue;
     if (budget-- === 0) break;
-    const result = await readDigitGroups(image, size, b);
+    const result = await readDigitGroups(image, size, b, { labelType: type });
     if (!result) continue;
     const { digits, bbox } = result;
     const value = street ? label.slice(0,line.words.at(-1).start) + digits : digits;
