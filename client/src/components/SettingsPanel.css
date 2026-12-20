@@ -151,6 +151,12 @@
   text-decoration: underline;
 }
 
+.settings-save-error {
+  margin: var(--space-2) 0 0;
+  color: var(--high);
+  font-size: 13px;
+}
+
 .settings-panel-footer {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -21,6 +21,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
   const wasOpenRef = useRef(false);
   const [draft, setDraft] = useState(() => copySettings(settings));
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   useLayoutEffect(() => {
     const panel = panelRef.current;
@@ -32,6 +33,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
 
     wasOpenRef.current = true;
     setDraft(copySettings(settings));
+    setSaveError("");
     panel?.querySelector("button, input")?.focus();
 
     function handleKeyDown(event) {
@@ -75,8 +77,11 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
 
   async function saveDraft() {
     setSaving(true);
+    setSaveError("");
     try {
       await onSave(copySettings(draft));
+    } catch {
+      setSaveError("Couldn't save settings. Try again.");
     } finally {
       setSaving(false);
     }
@@ -163,6 +168,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
           <button className="settings-reset" type="button" onClick={() => setDraft(copySettings(DEFAULT_SETTINGS))}>
             Reset to defaults
           </button>
+          {saveError && <p className="settings-save-error" role="alert">{saveError}</p>}
         </div>
 
         <div className="settings-panel-footer">

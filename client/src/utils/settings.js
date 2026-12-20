@@ -58,21 +58,17 @@ export async function loadSettings() {
 }
 
 export async function saveSettings(settings) {
-  try {
-    const normalized = normalizeSettings(settings);
-    if (!settings || !Array.isArray(settings.skipTypes) ||
-        settings.skipTypes.some((type) => typeof type !== "string")) {
-      return { ...DEFAULT_SETTINGS };
-    }
-
-    const { type, storage } = getStorage();
-    if (type === "chrome") {
-      await storage.set({ [STORAGE_KEY]: normalized });
-    } else {
-      storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-    }
-    return normalized;
-  } catch {
-    return { ...DEFAULT_SETTINGS };
+  const normalized = normalizeSettings(settings);
+  if (!settings || !Array.isArray(settings.skipTypes) ||
+      settings.skipTypes.some((type) => typeof type !== "string")) {
+    throw new Error("Invalid settings");
   }
+
+  const { type, storage } = getStorage();
+  if (type === "chrome") {
+    await storage.set({ [STORAGE_KEY]: normalized });
+  } else {
+    storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+  }
+  return normalized;
 }

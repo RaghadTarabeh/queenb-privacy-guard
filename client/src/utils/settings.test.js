@@ -99,7 +99,16 @@ describe("saveSettings", () => {
     globalThis.localStorage = storage;
 
     await expect(saveSettings({ defaultLevel: "strong", skipTypes: "face" }))
-      .resolves.toEqual(DEFAULT_SETTINGS);
+      .rejects.toThrow("Invalid settings");
     expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("rejects when local storage cannot be written", async () => {
+    globalThis.localStorage = {
+      setItem: vi.fn(() => { throw new Error("storage unavailable"); }),
+    };
+
+    await expect(saveSettings({ defaultLevel: "strong", skipTypes: [] }))
+      .rejects.toThrow("storage unavailable");
   });
 });
