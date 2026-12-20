@@ -143,16 +143,103 @@ export async function ocrAnalyze(buffer) {
   }
   await recoverDigits(passes[1].value.data, image, info, findings, evidence);
   // A blank frame already spent its two band retries above.
-  if (!empty) await retryPhones(image, info, findings, evidence, passes);
+  const checkPhones = !empty && info.width * info.height <= 1500000;
+  // Never verify a trim on downsampled color alone: a small mark can vanish.
+  const checkLocations = width * height <= MAX_SIDE ** 2 && findings.some(isStreetLocation);
+  const pixels = checkPhones || checkLocations
+    ? await sharp(image).removeAlpha().grayscale().raw().toBuffer() : null;
+  if (checkPhones) await retryPhones(image, info, findings, evidence, passes, pixels);
   const excluded = excludedNumbers(passes[1].value.data, info);
   const kept = findings.filter(f => !excluded.some(e => e.confidence > f.confidence &&
     e.digits === evidence.get(f) && iou(e.box, f.box) >= 0.8));
-  return removeDuplicates(kept, evidence);
+  const results = removeDuplicates(kept, evidence);
+  if (!checkLocations) return results;
+  // Decode the original, oriented colors at most once, only for a proposed
+  // trim. Keep this scan-local buffer separate from the grayscale OCR input.
+  let colors;
+  for (const finding of results) {
+    if (!isStreetLocation(finding)) continue;
+    const pad = textPadding(finding.type);
+    const ink = refineVerticalBounds(finding.box, pixels, info, pad);
+    if (!ink) continue;
+    colors ??= await originalColors(buffer);
+    if (!colors) break;
+    if (uniformColorMargins(finding.box, ink, colors, info.height)) {
+      finding.box.y = (ink.first - pad) / info.height;
+      finding.box.height = (ink.last - ink.first + 2 * pad) / info.height;
+    }
+  }
+  return results;
 }
 
-async function retryPhones(image, size, findings, evidence, passes) {
+function isStreetLocation({ type }) {
+  return type === "street_sign" || type === "address" || type === "house_number";
+}
+
+async function originalColors(buffer) {
+  try {
+    const frame = await sharp(buffer).rotate().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+    const { data, info: { channels } } = frame;
+    if (channels !== 3 && channels !== 4) return null;
+    if (channels === 4) {
+      for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return null;
+    }
+    return frame;
+  } catch {
+    // Optional validation must never remove an existing privacy finding.
+    return null;
+  }
+}
+
+function uniformColorMargins(box, ink, { data, info: { width, height, channels } }, preparedHeight) {
+  // Round outwards on the original pixel grid, including the safety gutter.
+  const left = Math.max(0, Math.floor(box.x * width));
+  const right = Math.min(width, Math.ceil((box.x + box.width) * width));
+  const top = Math.max(0, Math.floor(box.y * height));
+  const bottom = Math.min(height, Math.ceil((box.y + box.height) * height));
+  const first = Math.ceil(ink.first * height / preparedHeight);
+  const last = Math.floor(ink.last * height / preparedHeight);
+  const bg = (top * width + left) * channels;
+  for (let y = top; y < bottom; y++) {
+    if (y >= first && y < last) continue;
+    for (let x = left, i = (y * width + left) * channels; x < right; x++, i += channels) {
+      if (data[i] !== data[bg] || data[i + 1] !== data[bg + 1] || data[i + 2] !== data[bg + 2]) return false;
+    }
+  }
+  return true;
+}
+
+function refineVerticalBounds(box, pixels, { width, height }, pad) {
+  const left = Math.max(0, Math.round(box.x * width));
+  const right = Math.min(width, Math.round((box.x + box.width) * width));
+  const top = Math.max(0, Math.round(box.y * height));
+  const bottom = Math.min(height, Math.round((box.y + box.height) * height));
+  const background = pixels[top * width + left];
+  let first = bottom, last = top, strokeRows = 0;
+  for (let y = top; y < bottom; y++) {
+    let runs = 0, inStroke = false;
+    for (let x = left; x < right; x++) {
+      const contrast = Math.abs(pixels[y * width + x] - background);
+      if (contrast) {
+        // Only discard perfectly flat rows. Even a faint detached dot counts.
+        if (y < top + pad || y >= bottom - pad) return;
+        first = Math.min(first, y);
+        last = y + 1;
+      }
+      const strong = contrast >= 48;
+      if (strong && !inStroke) runs++;
+      inStroke = strong;
+    }
+    if (runs >= 3) strokeRows++;
+  }
+  // Require repeated strokes and substantial excess beyond the usual gutter.
+  // Preserve the full vertical envelope, including gaps between lines.
+  if (strokeRows < 3 || last - first + 2 * pad > .75 * (bottom - top)) return;
+  return { first, last };
+}
+
+async function retryPhones(image, size, findings, evidence, passes, pixels) {
   const {width,height}=size;
-  if(width*height>1500000)return;
   const lines = passes.flatMap(p=>linesOf(p.value.data));
   const prose=lines.filter(l=>l.confidence>=MIN_CONFIDENCE &&
     ((/\p{L}{3}/u.test(l.text)&&!/\p{Nd}/u.test(l.text)) ||
@@ -161,7 +248,6 @@ async function retryPhones(image, size, findings, evidence, passes) {
   const excluded = lines.filter(l=>unrelatedNumberPrefix(normalizeText(l.text).split(/\d/)[0]) ||
       reversedOrderNumber(l.words))
     .map(l=>normalizedBox(l.words||[],size));
-  const pixels=await sharp(image).removeAlpha().grayscale().raw().toBuffer();
   for(const f of findings)if(f.type==="phone")trimPhonePadding(f.box,pixels,size);
   let budget=2;
   for(const rect of phoneBands(pixels,width,height)){
