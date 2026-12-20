@@ -101,12 +101,23 @@ export async function ocrAnalyze(buffer) {
       const rows = lines.map(line => bounds(line.words || []));
       const singleRow = rows.length && rows.every(Boolean) &&
         Math.max(...rows.map(b => b.y0)) < Math.min(...rows.map(b => b.y1));
-      const options = singleRow ? { tessedit_pageseg_mode: "7" } : {};
+      // Raw-line mode avoids splitting connected RTL text a second time.
+      const mode = lines.length > 1 ? "13" : "7";
+      const options = singleRow ? { tessedit_pageseg_mode: mode } : {};
       const second = await use(worker => worker.recognize(retry.data, options, { blocks: true }));
       for (const block of second.data.blocks || []) {
         for (const paragraph of block.paragraphs || []) {
           findings.push(...locateLines(paragraph.lines || [], retry.info, evidence));
         }
+      }
+      // Some fonts lose the school marker in raw-line mode. Reuse the
+      // prepared crop only when that mode found nothing on an Arabic row.
+      if (options.tessedit_pageseg_mode === "13" && findings.length === before &&
+          /\p{Script=Arabic}/u.test(data.text)) {
+        const fallback = await use(worker => worker.recognize(retry.data,
+          { tessedit_pageseg_mode: "7" }, { blocks: true }));
+        const matches = locateLines(linesOf(fallback.data), retry.info, evidence);
+        findings.push(...matches.filter(match => match.type === "school"));
       }
     }
   }
@@ -122,10 +133,14 @@ export async function ocrAnalyze(buffer) {
     }
   }
   const empty = !findings.length && passes.every(p => /^(?:\d{1,2}:\d{2})?$/.test(p.value.data.text.trim()));
-  if (empty) {
-    await retryEmpty(image, info, findings, evidence);
-  }
+  if (empty) await retryBands(image, info, findings, evidence);
   await retryLines(passes, findings, image, info, evidence);
+  // Both readers can omit a whole row between recognized RTL document lines.
+  const signs = linesOf(passes[1].value.data);
+  if (!empty && findings.length >= 2 && signs.length >= 2 &&
+      /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(passes[1].value.data.text)) {
+    await retryBands(image, info, findings, evidence, signs);
+  }
   await recoverDigits(passes[1].value.data, image, info, findings, evidence);
   // A blank frame already spent its two band retries above.
   if (!empty) await retryPhones(image, info, findings, evidence, passes);
@@ -219,17 +234,25 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   return true;
 }
 
-async function retryEmpty(image, size, findings, evidence) {
+async function retryBands(image, size, findings, evidence, signs = null) {
   // textBands caps work at two crops of <=440k output pixels each. Queue
   // delay must not silently suppress the second band.
   const frame = await sharp(image).raw().toBuffer({ resolveWithObject: true });
   for (const {scale,...rect} of textBands(frame)) {
+    if (signs) {
+      const rows = signs.map(l => bounds(l.words || [])).filter(Boolean);
+      const bottom = rect.top + rect.height;
+      if (!rows.some(r => r.y1 <= rect.top) ||
+          !rows.some(r => r.y0 >= bottom) ||
+          rows.some(r => r.y1 > rect.top && r.y0 < bottom)) continue;
+    }
     const crop = await sharp(frame.data, { raw: frame.info }).extract(rect)
       .resize(rect.width*scale).png({ compressionLevel: 1 }).toBuffer();
     const {data} = await readers[1].use(w => w.recognize(crop,
       {tessedit_pageseg_mode:"7"}, {blocks:true}));
     const matches = locateLines(linesOf(data), {width:rect.width*scale,height:rect.height*scale}, evidence);
     for (const match of matches) {
+      if (signs && match.type !== "street_sign") continue;
       if (projectCrop(match,rect,size,scale)) findings.push(match);
     }
   }
