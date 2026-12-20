@@ -43,6 +43,13 @@ for (const [name, ...rows] of cases) {
       .map(r => ({ r, score: iou(r.box, target.box) })).sort((a,b) => b.score - a.score);
     const best = ranked[0];
     if (!best || best.score < 0.5) { fn++; continue; }
+    // IoU alone can hide a clipped house number or a missing row of dots.
+    const b = best.r.box, t = target.box;
+    const margins = [(t.x - b.x) * width, (t.y - b.y) * height,
+      (b.x + b.width - t.x - t.width) * width,
+      (b.y + b.height - t.y - t.height) * height];
+    assert.ok(margins.every(px => px >= -1e-6 && px <= 3 + 1e-6),
+      `${name} margins in pixels: ${margins}`);
     tp++; sum += best.score;
     scores.push(best.score.toFixed(3));
     results.splice(results.indexOf(best.r), 1);

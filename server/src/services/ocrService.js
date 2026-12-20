@@ -194,8 +194,9 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   const dy = (b.y - .5 + b.height/2) * output.height;
   const cx = left + width/2 + dx*cos - dy*sin;
   const cy = top + height/2 + dx*sin + dy*cos;
-  // Tiny bands already have four pixels of padding on the enlarged crop.
-  const margin = scale > 2 ? 1 : 4 - 4/scale;
+  // Restore only the padding lost when scaling the crop back down.
+  const pad = textPadding(match.type);
+  const margin = scale > 2 ? 1 : pad - pad/scale;
   const hw = (b.width*output.width*cos + b.height*output.height*Math.abs(sin))/2 + margin;
   const hh = (b.height*output.height*cos + b.width*output.width*Math.abs(sin))/2 + margin;
   const x = Math.max(0,cx-hw), y = Math.max(0,cy-hh);
@@ -292,7 +293,7 @@ async function recoverDigits(data, image, size, findings, evidence) {
     const street = type === "address";
     const words = street ? raw.words : lines[i+1]?.words;
     if (!words?.length) continue;
-    const box = normalizedBox(words, size);
+    const box = normalizedBox(words, size, type);
     if (!box || findings.some(f => iou(f.box, box) > .4)) continue;
     const anchor = bounds(raw.words);
     const b = bounds(street ? [words.at(-1)] : words);
@@ -376,13 +377,21 @@ function bounds(words) {
   };
 }
 
-function normalizedBox(words, { width, height }) {
+const LOCATION_TYPES = new Set(["address", "street_sign", "house_number", "school", "package_label"]);
+
+function textPadding(type) {
+  return LOCATION_TYPES.has(type) ? 2 : 4;
+}
+
+function normalizedBox(words, { width, height }, type) {
   const b = bounds(words);
   if (!b || !(width > 0 && height > 0) || b.x1 <= 0 || b.y1 <= 0 || b.x0 >= width || b.y0 >= height) return null;
-  const x = Math.max(0, b.x0 - 4) / width;
-  const y = Math.max(0, b.y0 - 4) / height;
-  return { x, y, width: Math.min(1, (b.x1 + 4) / width) - x,
-    height: Math.min(1, (b.y1 + 4) / height) - y };
+  // Keep every matched word intact, with a gutter for antialiased edges.
+  const pad = textPadding(type);
+  const x = Math.max(0, b.x0 - pad) / width;
+  const y = Math.max(0, b.y0 - pad) / height;
+  return { x, y, width: Math.min(1, (b.x1 + pad) / width) - x,
+    height: Math.min(1, (b.y1 + pad) / height) - y };
 }
 
 function adjacent(first, second) {
@@ -400,7 +409,7 @@ export function locateLines(lines, size, evidence = new WeakMap()) {
   function add(line, type, start, end) {
     const words = line.words.filter(w => w.start < end && w.end > start);
     if (words.length === 1 && words[0].orderNumber && NUMERIC_TYPES.has(type)) return;
-    const box = normalizedBox(words, size);
+    const box = normalizedBox(words, size, type);
     if (!box) return;
     const finding = { type, text: maskText(type), box, confidence: line.confidence / 100 };
     const value = normalizeText(line.text.slice(start,end)).toLowerCase();
