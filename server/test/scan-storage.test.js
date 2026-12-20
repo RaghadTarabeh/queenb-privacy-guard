@@ -18,16 +18,16 @@ const detection = {type:"phone",text:"fictional private text",box,confidence:0.9
 const report = {riskLevel:"high",findings:[detection,detection,{type:"email"}]};
 const expected = {riskLevel:"high",findingTypes:["phone","email"]};
 
-test("all approved categories are recognized by the risk service and Scan schema",()=>{
+test("all approved categories are recognized by the risk service and Scan schema",async ()=>{
   const findings = categories.map(type=>({type}));
   const summary = scanSummary({riskLevel:"high",findings});
   assert.deepEqual(summary.findingTypes,categories);
-  assert.equal(new Scan(summary).validateSync(),undefined);
+  await assert.doesNotReject(new Scan(summary).validate());
   const result=buildReport({metadata:{},aiFindings:findings});
   const fallback=result.findings.at(-1).label;
   assert.ok(result.findings.slice(0,-1).every(f=>f.label!==fallback));
   assert.equal(Scan.schema.path("findingTypes").instance,"Array");
-  assert.equal(Scan.schema.path("findingTypes").caster.instance,"String");
+  assert.equal(Scan.schema.path("findingTypes").getEmbeddedSchemaType().instance,"String");
   assert.ok(Scan.schema.path("createdAt"));
   assert.ok(Scan.schema.path("user"));
 });
