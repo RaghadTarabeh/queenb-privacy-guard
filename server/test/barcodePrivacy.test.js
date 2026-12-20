@@ -27,3 +27,12 @@ test("real barcode service and multipart scan never expose decoded contents", ()
     { encoding: "utf8", timeout: 120000 });
   assert.equal(child.status, 0, child.stdout || child.error?.message);
 });
+
+test("barcode privacy holds when the local people models are missing", () => {
+  // Regression: a checkout without the git-ignored models failed at "HTTP qr_code",
+  // because the incomplete people notice is appended to the first finding's tip.
+  const child = spawnSync(process.execPath, ["--experimental-test-module-mocks",
+    fileURLToPath(new URL("./fixtures/barcodePrivacy.js", import.meta.url)), "--without-people-models"],
+    { encoding: "utf8", timeout: 120000 });
+  assert.equal(child.status, 0, child.stdout || child.error?.message);
+});

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { development, renderContact } from "../../scripts/contactFixtures.js";
+import { development, independent, renderContact } from "../../scripts/contactFixtures.js";
 import { ocrAnalyze } from "../../src/services/ocrService.js";
 import { buildReport } from "../../src/services/riskService.js";
 
@@ -24,6 +24,8 @@ async function check(f){
   }
 }
 async function main(){
+  // Arabic zeros with wide spacing, a rounded border, and a bidi order label.
+  for(const f of independent.filter(f=>["hold-4","hold-10","control-0"].includes(f.id)))await check(f);
   for(const f of development.filter(f=>/^red-(9|10|11|12|13|18)$|^var-(6|7)$|^negative-/.test(f.id)))await check(f);
   // Two callers share the workers. Both must retain their own small region.
   for(let i=0;i<3;i++)await Promise.all([check(development[0]),check(development[1])]);

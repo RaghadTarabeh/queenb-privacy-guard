@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { iou } from "./geometry.js";
 import { detectPeople } from "./peopleService.js";
 import { ocrAnalyze } from "./ocrService.js";
@@ -24,6 +25,8 @@ let activeScans = 0;
 export async function analyzeImage(buffer, mimeType, allowExternalAI = false, coverage = {}) {
   switch (PROVIDER) {
     case "mock":
+      // Real detectors decode their own input. Demo findings otherwise bypass decoding.
+      await sharp(buffer).resize(1, 1).raw().toBuffer();
       if (allowExternalAI === true) coverage.vision = "skipped";
       return mockAnalyze();
     case "tesseract": {

@@ -84,8 +84,29 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   for (const v of pixels) {low=Math.min(low,v);high=Math.max(high,v);}
   if (high-low<60) return null;
   const mid=(high+low)/2, light=pixels[0]>mid;
-  const parts=components(pixels.map(v=>Number((v>mid)!==light)),width,height);
+  let parts=components(pixels.map(v=>Number((v>mid)!==light)),width,height);
   if (!parts.length || parts.length>24) return null;
+  // A curved button edge can enter the crop before the ten digits and dash.
+  // Only discard a separated, much taller stroke. Recheck the geometry after
+  // trimming faint antialiasing so that a digit cannot disappear unnoticed.
+  if (arabicPhone && parts.length === 12) {
+    const hasBorder = (p, fringe = 0) => p.length === 12 && (p[0].w - fringe) * 3 < p[0].h &&
+      p[0].h > 1.5 * Math.max(...p.slice(1).map(c => c.h)) &&
+      p[1].left - p[0].right > 2 * p[1].w;
+    // Allow a one-pixel antialiasing fringe only on the initial reading.
+    if (!hasBorder(parts, 1)) return null;
+    const threshold = mid + (light ? -1 : 1) * (high - low) / 16;
+    const refined = components(pixels.map(v => Number((v > threshold) !== light)), width, height);
+    if (hasBorder(refined)) {
+      parts = refined.slice(1);
+    } else {
+      // A faint one-pixel rule can disappear entirely. Keep the original
+      // glyphs only if every remaining component survives in its own bounds.
+      if (parts[0].w !== 1 || refined.length !== parts.length - 1 ||
+          !refined.every((p, i) => p.left >= parts[i+1].left && p.right <= parts[i+1].right)) return null;
+      parts.shift();
+    }
+  }
   const maxH=Math.max(...parts.map(p=>p.h));
   if (maxH<8) return null;
   const dash=p=>p.w>2*p.h && p.h<maxH*.3;
@@ -102,7 +123,10 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   let prev, arabic=0, similarity=1;
   for (const p of parts) {
     if (dash(p)) { prev=undefined; continue; }
-    if (groups.at(-1) && (!prev || p.left-prev.right>maxH*.8)) groups.push("");
+    // Arabic zero is a tiny dot in a full-width cell. Keep the explicit
+    // separator mandatory, but allow a full cell between dots.
+    const gap = arabicPhone && prev?.h < maxH*.45 ? maxH : maxH*.8;
+    if (groups.at(-1) && (!prev || p.left-prev.right>gap)) groups.push("");
     const result=classify(p,samples);
     if (!result || (arabicPhone && !result.arabic)) return null;
     similarity=Math.min(similarity,result.similarity);

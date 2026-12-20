@@ -4,6 +4,7 @@ import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
 import SettingsPanel from "./components/SettingsPanel.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
+import { latestScan } from "./utils/latestScan.js";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.js";
 
 function createDetectedAreas(
@@ -33,6 +34,7 @@ export default function App() {
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
   const [allowExternalAI, setAllowExternalAI] = useState(false); // off until the user ticks it
+  const [nextScan] = useState(latestScan);
   const [settings, setSettings] = useState(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const settingsButtonRef = useRef(null);
@@ -71,6 +73,7 @@ export default function App() {
 
   async function handleSelect(file) {
     const consent = visionAvailable && allowExternalAI;
+    const scan = nextScan();
     setAllowExternalAI(false);
     if (imageUrl) URL.revokeObjectURL(imageUrl);
     setImageUrl(URL.createObjectURL(file));
@@ -81,11 +84,9 @@ export default function App() {
     setLoading(true);
 
     try {
-      const nextReport = await scanImage(file, { allowExternalAI: consent });
-      if (!Array.isArray(nextReport?.findings) ||
-          nextReport.findings.some(f => !f || typeof f !== "object" || Array.isArray(f))) {
-        throw new Error("Invalid report");
-      }
+      const nextReport = await scanImage(file, { allowExternalAI: consent, signal: scan.signal });
+      // A newer photo was chosen meanwhile: never show this result on it.
+      if (!scan.isCurrent()) return;
       // Keep the request flag with this result, independent of the next checkbox.
       setReport({ ...nextReport, visionRequested: consent });
       setAreas(createDetectedAreas(
@@ -96,10 +97,11 @@ export default function App() {
           : DEFAULT_SETTINGS.skipTypes,
       ));
     } catch (err) {
+      if (!scan.isCurrent()) return;
       setError(err instanceof ScanError ? err.message
         : "We couldn't check this photo. Choose it again to retry.");
     } finally {
-      setLoading(false);
+      if (scan.isCurrent()) setLoading(false);
     }
   }
 

@@ -16,6 +16,16 @@ mock.module(new URL("../../src/models/Scan.js", import.meta.url), { exports: { d
 for (const method of ["log", "info", "warn", "error", "debug"]) {
   mock.method(console, method, (...args) => logs.push(args));
 }
+// The people models are git-ignored, so a fresh checkout may not have them.
+// Simulate that machine on request. The barcode privacy checks must still hold.
+const withoutPeopleModels = process.argv.includes("--without-people-models");
+if (withoutPeopleModels) {
+  const modelFiles = new URL("../../src/services/modelFiles.js", import.meta.url);
+  const { models, directory } = await import(modelFiles);
+  mock.module(modelFiles, { exports: { models, directory,
+    verifiedBytes: async () => { throw Object.assign(new Error("Model file absent"), { code: "ENOENT" }); },
+  } });
+}
 
 let stage = "setup";
 async function verify() {
@@ -64,6 +74,17 @@ async function verify() {
   safe(report);
   assert.equal(report.riskLevel, "high");
   assert.equal(report.scanId, "mock-scan");
+  // An incomplete people check appends a notice to the first finding's tip.
+  // The notice is report text, not code content: verify it, then compare the barcode fields.
+  stage = "people coverage";
+  const people = report.metadata.peopleDetection;
+  assert.ok(people);
+  if (withoutPeopleModels) assert.deepEqual(people, { face: "missing", person: "missing" });
+  if (people.face !== "ok" || people.person !== "ok") {
+    const notice = " Some checks for faces or people were unavailable. Review the photo before sharing.";
+    assert.ok(report.findings[0].tip.endsWith(notice));
+    report.findings[0].tip = report.findings[0].tip.slice(0, -notice.length);
+  }
   for (const [i, [type, , severity]] of cases.entries()) {
     stage = "HTTP " + type;
     const hit = ordered[i];

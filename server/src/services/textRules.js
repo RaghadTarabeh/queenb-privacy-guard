@@ -49,12 +49,16 @@ const RULES = [
 export function findSensitiveText(text) {
   // Drop Arabic vowel marks and elongation while retaining original UTF-16 offsets.
   const offsets = [];
-  const normalized = normalizeText(text).replace(/[\s\S]/g, (c, i) => {
+  let normalized = normalizeText(text).replace(/[\s\S]/g, (c, i) => {
     if (/[\u0640\u064b-\u065f\u0670]/.test(c)) return "";
     offsets.push(i);
     return c;
   });
   offsets.push(text.length);
+  // A space normally continues a numeric sequence. Split only a whole line
+  // of two independently formatted local phones, keeping word offsets intact.
+  const pair = /^(0(?:5\d|[23489])-\d{7}) (0(?:5\d|[23489])-\d{7})$/.exec(normalized);
+  if (pair && !/-(\d)\1{6}/.test(normalized)) normalized = pair[1] + "," + pair[2];
   const results = [];
   for (const { type, regex, validate } of RULES) {
     for (const match of normalized.matchAll(regex)) {
@@ -66,8 +70,12 @@ export function findSensitiveText(text) {
       if (type === "street_sign" && streetPhrase.test(match[0])) continue;
       if (validate) {
         const prefix = normalized.slice(Math.max(0, start - 60), start);
-        if (currency.test(normalized.slice(end)) && !idLabel.test(prefix)) continue;
-        if (unrelated.test(prefix) || /\d[ -]$/.test(prefix) || /^[ -]\d/.test(normalized.slice(end, end + 2))) continue;
+        const suffix = normalized.slice(end);
+        if (!idLabel.test(prefix) && (currency.test(suffix) ||
+            /^[%\u066a]/.test(suffix) || /^\s*[x\u00d7]\s*\d{1,6}\s*px\b/i.test(suffix) ||
+            (/^[.,]\d{2}/.test(suffix) && currency.test(suffix.slice(3))))) continue;
+        if (unrelated.test(prefix)) continue;
+        if (/\d[ -]$/.test(prefix) || /^[ -]\d/.test(suffix)) continue;
         if (!validate(match[0], match[0].replace(/\D/g, ""), prefix)) continue;
       }
       const index = offsets[start], limit = offsets[end];
