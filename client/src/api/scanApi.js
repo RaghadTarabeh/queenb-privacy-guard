@@ -4,16 +4,39 @@ const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5000";
 
 export class ScanError extends Error {}
 
+function validReport(report) {
+  const levels = ["safe", "low", "medium", "high"];
+  if (!report || Object.hasOwn(report, "error") || !Array.isArray(report.findings) ||
+      !report.metadata || typeof report.metadata !== "object" || Array.isArray(report.metadata)) return false;
+  let highest = 0;
+  for (const f of report.findings) {
+    if (!f || typeof f.type !== "string" || typeof f.label !== "string" ||
+        typeof f.tip !== "string" || !["image", "metadata"].includes(f.source)) return false;
+    const severity = levels.indexOf(f.severity);
+    if (severity < 1) return false;
+    highest = Math.max(highest, severity);
+    if (f.confidence !== undefined &&
+        (!Number.isFinite(f.confidence) || f.confidence < 0 || f.confidence > 1)) return false;
+    if (f.box != null) {
+      const { x, y, width, height } = f.box;
+      if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 ||
+          width <= 0 || height <= 0 || x + width > 1 + 1e-12 || y + height > 1 + 1e-12) return false;
+    }
+  }
+  return report.riskLevel === levels[highest];
+}
+
 // allowExternalAI: the user ticked "Deeper check with online AI" for THIS scan.
 // Only then may the server send the photo to OpenAI.
-export async function scanImage(file, { allowExternalAI = false } = {}) {
+// signal: cancels this request when the user chooses another photo.
+export async function scanImage(file, { allowExternalAI = false, signal } = {}) {
   const formData = new FormData();
   formData.append("image", file);
   if (allowExternalAI === true) formData.append("allowExternalAI", "true");
 
   let res;
   try {
-    res = await fetch(`${API_URL}/api/scans`, { method: "POST", body: formData });
+    res = await fetch(`${API_URL}/api/scans`, { method: "POST", body: formData, signal });
   } catch {
     throw new ScanError("Can't reach the scanner. Check your connection and try again.");
   }
@@ -35,7 +58,8 @@ export async function scanImage(file, { allowExternalAI = false } = {}) {
     if (res.status >= 500) throw new ScanError("The server couldn't finish the check. Try again later.");
     throw new Error("Scan failed");
   }
-  return data; // shape: see docs/API.md
+  if (!validReport(data)) throw new ScanError("We couldn't check this photo. Choose it again to retry.");
+  return data;
 }
 
 // Asks the server which checks it offers. If the server is down, offer nothing extra.

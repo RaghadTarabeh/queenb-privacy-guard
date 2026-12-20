@@ -1,3 +1,4 @@
+
 export const advisorTranslations = {
   en: {
     title: "Privacy Advisor",
@@ -6,6 +7,9 @@ export const advisorTranslations = {
     recommendation: "What should you do?",
     prevention: "Tip for next time",
     noRisks: "No privacy risks were detected.",
+    incompleteScan: "The scan is incomplete. Review your photo carefully before sharing.",
+    demoNotice: "Demo results may not match your photo.",
+    noFindings: "No findings to show.",
     loading: "Loading privacy advice...",
     error: "Could not load privacy advice.",
     unavailable: "Detailed advice is not available yet.",
@@ -21,6 +25,9 @@ export const advisorTranslations = {
     recommendation: "מה כדאי לעשות?",
     prevention: "טיפ לפעם הבאה",
     noRisks: "לא זוהו סיכונים לפרטיות.",
+    incompleteScan: "הסריקה לא הושלמה. יש לבדוק היטב את התמונה לפני השיתוף.",
+    demoNotice: "אלו תוצאות הדגמה שאינן בהכרח תואמות לתמונה שלך.",
+    noFindings: "אין ממצאים להצגה.",
     loading: "טוען המלצות פרטיות...",
     error: "לא ניתן לטעון את ההמלצות.",
     unavailable: "עדיין אין הסבר מפורט לממצא זה.",
@@ -36,6 +43,9 @@ export const advisorTranslations = {
     recommendation: "ماذا يجب أن تفعل؟",
     prevention: "نصيحة للمرة القادمة",
     noRisks: "لم يتم اكتشاف مخاطر على الخصوصية.",
+    incompleteScan: "لم يكتمل الفحص. راجع الصورة بعناية قبل مشاركتها.",
+    demoNotice: "قد لا تتطابق النتائج التجريبية مع صورتك.",
+    noFindings: "لا توجد نتائج لعرضها.",
     loading: "جارٍ تحميل نصائح الخصوصية...",
     error: "تعذر تحميل نصائح الخصوصية.",
     unavailable: "لا تتوفر نصائح مفصلة لهذا العنصر بعد.",

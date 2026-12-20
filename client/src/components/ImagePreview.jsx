@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLUR_LEVELS, drawWithBlur, downloadCanvas } from "../utils/blur.js";
+import { drawWithBlur, downloadCanvas } from "../utils/blur.js";
 import BlurPopover from "./BlurPopover.jsx";
 
 const MIN_DRAG_SIZE = 0.01;
@@ -21,13 +21,14 @@ function getDragBox(start, end) {
   };
 }
 
-function createManualArea(box, id) {
+export function createManualArea(box, id, level) {
   return {
     id,
     box,
     type: "Manual area",
     source: "manual",
-    level: BLUR_LEVELS.SOLID,
+    level,
+    blurred: true,
   };
 }
 
@@ -38,6 +39,7 @@ export default function ImagePreview({
   onUndo,
   onClearAll,
   canUndo,
+  defaultLevel,
 }) {
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
@@ -71,7 +73,7 @@ export default function ImagePreview({
 
     if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
 
-    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`);
+    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
     activeTriggerRef.current = null;
     onAreasChange([...areas, newArea]);
     setOpenAreaId(newArea.id);
@@ -86,8 +88,10 @@ export default function ImagePreview({
 
   function selectLevel(level) {
     if (!openArea) return;
-    if (openArea.level !== level) {
-      onAreasChange(areas.map((area) => (area.id === openArea.id ? { ...area, level } : area)));
+    if (openArea.level !== level || openArea.blurred === false) {
+      onAreasChange(areas.map((area) => (
+        area.id === openArea.id ? { ...area, level, blurred: true } : area
+      )));
     }
     closePopover(true);
   }
@@ -113,7 +117,7 @@ export default function ImagePreview({
         {areas.map((area) => (
           <button
             key={area.id}
-            className={`box${openAreaId === area.id ? " is-selected" : ""}`}
+            className={`box${area.blurred === false ? " is-marked" : ""}${openAreaId === area.id ? " is-selected" : ""}`}
             style={{
               left: `${area.box.x * 100}%`,
               top: `${area.box.y * 100}%`,
@@ -121,7 +125,7 @@ export default function ImagePreview({
               height: `${area.box.height * 100}%`,
             }}
             type="button"
-            aria-label={`${area.type}: ${area.level} blur. Click to change.`}
+            aria-label={`${area.type}: ${area.blurred === false ? "marked but not blurred" : `${area.level} blur`}. Click to change.`}
             aria-controls="blur-popover"
             aria-expanded={openAreaId === area.id}
             onClick={(event) => {

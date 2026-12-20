@@ -1,12 +1,61 @@
+
 import { useState, useEffect } from "react";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { advisorTranslations } from "../utils/advisorTranslations.js";
 import { getAdvisorAdvice } from "../api/advisorApi.js";
 import "./Advisor.css";
 
-export default function Advisor({ findings = [] }) {
+const coverageNotice =
+  "Some checks for faces or people were unavailable. Review the photo before sharing.";
+
+const isWarning = (finding) =>
+  finding.type === "other" &&
+  finding.label === "Incomplete scan" &&
+  !finding.box;
+
+export default function Advisor({ report }) {
   const { language, direction } = useLanguage();
   const t = advisorTranslations[language];
+
+  const {
+    findings: allFindings = [],
+    metadata,
+    riskLevel,
+  } = report ?? {};
+
+  // Match the incomplete-scan logic used by RiskReport.
+  const coverage = metadata?.peopleDetection;
+
+  const peopleIncomplete =
+    (coverage != null &&
+      (coverage.face !== "ok" || coverage.person !== "ok")) ||
+    allFindings.some(
+      (finding) =>
+        isWarning(finding) ||
+        (typeof finding.tip === "string" &&
+          finding.tip.includes(coverageNotice))
+    );
+
+  const vision = metadata?.coverage?.vision;
+
+  const visionIncomplete =
+    (report?.visionRequested === true || vision != null) &&
+    vision !== "ok";
+
+  const incomplete = peopleIncomplete || visionIncomplete;
+
+  const demo = allFindings.some((finding) => finding.demo);
+
+  // Coverage warnings are not actual privacy findings.
+  const findings = allFindings.filter(
+    (finding) => !isWarning(finding)
+  );
+
+  const showSafe =
+    !incomplete &&
+    !demo &&
+    findings.length === 0 &&
+    riskLevel === "safe";
 
   const [result, setResult] = useState(null);
 
@@ -72,11 +121,21 @@ export default function Advisor({ findings = [] }) {
     <section className="advisor" dir={direction}>
       <h2>🛡️ {t.title}</h2>
 
+      {incomplete && (
+        <p role="status">{t.incompleteScan}</p>
+      )}
+
+      {demo && <p>{t.demoNotice}</p>}
+
       {loading && <p>{t.loading}</p>}
       {error && <p>{t.error}</p>}
 
       {findings.length === 0 ? (
-        <p>{t.noRisks}</p>
+        showSafe ? (
+          <p>{t.noRisks}</p>
+        ) : (
+          !incomplete && <p>{t.noFindings}</p>
+        )
       ) : (
         findings.map((finding, index) => {
           const item = advice.find(
@@ -101,7 +160,10 @@ export default function Advisor({ findings = [] }) {
 
               <p>
                 <strong>{t.recommendation}: </strong>
-                {item?.recommendation || finding.tip}
+                {item?.recommendation ||
+                  (typeof finding.tip === "string"
+                    ? finding.tip.replace(coverageNotice, "").trim()
+                    : "")}
               </p>
 
               {item?.prevention && (

@@ -1,23 +1,31 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import ImageUploader from "./components/ImageUploader.jsx";
 import ImagePreview from "./components/ImagePreview.jsx";
 import RiskReport, { ScanStatus } from "./components/RiskReport.jsx";
+import SettingsPanel from "./components/SettingsPanel.jsx";
 import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
-import { BLUR_LEVELS } from "./utils/blur.js";
+import { latestScan } from "./utils/latestScan.js";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.js";
 import Advisor from "./components/Advisor.jsx";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
 
-function createDetectedAreas(findings) {
+function createDetectedAreas(
+  findings,
+  level = DEFAULT_SETTINGS.defaultLevel,
+  skipTypes = DEFAULT_SETTINGS.skipTypes,
+) {
   return findings
     .filter((finding) => finding.box)
     .map((finding, index) => ({
       id: `auto-${index}`,
       box: finding.box,
       type: finding.label || "Sensitive area",
+      findingType: finding.type,
       source: "auto",
-      level: BLUR_LEVELS.SOLID,
+      level,
+      blurred: !skipTypes.includes(finding.type),
     }));
 }
 
@@ -29,7 +37,13 @@ export default function App() {
   const [areas, setAreas] = useState([]);
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
-  const [allowExternalAI, setAllowExternalAI] = useState(false);
+  const [allowExternalAI, setAllowExternalAI] = useState(false); // off until the user ticks it
+  const [nextScan] = useState(latestScan);
+  const [settings, setSettings] = useState(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const settingsButtonRef = useRef(null);
+  const savedNoteRef = useRef(null);
+  const savedNoteTimerRef = useRef(null);
 
   // Ask the server whether the online AI check is available
   useEffect(() => {
@@ -38,8 +52,37 @@ export default function App() {
     );
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    loadSettings().then((loadedSettings) => {
+      if (active) setSettings(loadedSettings);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
+
+  const handleSettingsSave = useCallback(async (draft) => {
+    const savedSettings = await saveSettings(draft);
+    setSettings(savedSettings);
+    setIsSettingsOpen(false);
+
+    const note = savedNoteRef.current;
+    if (note) {
+      clearTimeout(savedNoteTimerRef.current);
+      note.classList.add("is-visible");
+      savedNoteTimerRef.current = setTimeout(
+        () => note.classList.remove("is-visible"),
+        1500
+      );
+    }
+  }, []);
+
   async function handleSelect(file) {
     const consent = visionAvailable && allowExternalAI;
+    const scan = nextScan();
     setAllowExternalAI(false);
 
     if (imageUrl) URL.revokeObjectURL(imageUrl);
@@ -54,8 +97,13 @@ export default function App() {
     try {
       const nextReport = await scanImage(file, {
         allowExternalAI: consent,
+        signal: scan.signal,
       });
 
+      // A newer photo was chosen meanwhile: never show this result on it.
+      if (!scan.isCurrent()) return;
+
+      // Validate findings before using the scan report.
       if (
         !Array.isArray(nextReport?.findings) ||
         nextReport.findings.some(
@@ -64,17 +112,27 @@ export default function App() {
       ) {
         throw new Error("Invalid report");
       }
+
       // Keep the request flag with this result, independent of the next checkbox.
       setReport({ ...nextReport, visionRequested: consent });
-      setAreas(createDetectedAreas(nextReport.findings));
+
+      setAreas(createDetectedAreas(
+        nextReport.findings,
+        settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel,
+        Array.isArray(settings?.skipTypes)
+          ? settings.skipTypes
+          : DEFAULT_SETTINGS.skipTypes,
+      ));
     } catch (err) {
+      if (!scan.isCurrent()) return;
+
       setError(
         err instanceof ScanError
           ? err.message
           : "We couldn't check this photo. Choose it again to retry."
       );
     } finally {
-      setLoading(false);
+      if (scan.isCurrent()) setLoading(false);
     }
   }
 
@@ -98,11 +156,47 @@ export default function App() {
   return (
     <LanguageProvider>
       <main className={report ? "app has-results" : "app"}>
-        <header>
+        <header className="app-header">
+          <div className="app-header-title">
+            <h1>👑 QueenB Privacy Guard</h1>
+            <p>Check your photo before you post it</p>
+          </div>
+
           <LanguageSelector />
-          <h1>👑 QueenB Privacy Guard</h1>
-          <p>Check your photo before you post it</p>
+
+          <div className="settings-action">
+            <button
+              ref={settingsButtonRef}
+              className="settings-trigger"
+              type="button"
+              aria-label="Settings"
+              aria-expanded={isSettingsOpen}
+              aria-controls="settings-panel"
+              disabled={!settings}
+              onClick={() => setIsSettingsOpen((open) => !open)}
+            >
+              <span aria-hidden="true">⚙</span>
+            </button>
+            <span
+              ref={savedNoteRef}
+              className="settings-saved-note"
+              role="status"
+              aria-live="polite"
+            >
+              Saved
+            </span>
+          </div>
         </header>
+
+        {settings && (
+          <SettingsPanel
+            settings={settings}
+            isOpen={isSettingsOpen}
+            onSave={handleSettingsSave}
+            onClose={closeSettings}
+            triggerRef={settingsButtonRef}
+          />
+        )}
 
         <ImageUploader
           onSelect={handleSelect}
@@ -122,6 +216,7 @@ export default function App() {
               <ImagePreview
                 imageUrl={imageUrl}
                 areas={areas}
+                defaultLevel={settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel}
                 onAreasChange={updateAreas}
                 onUndo={undo}
                 onClearAll={clearAll}
@@ -129,7 +224,7 @@ export default function App() {
               />
             </div>
 
-            <Advisor findings={report.findings} />
+            <Advisor report={report} />
           </>
         )}
       </main>

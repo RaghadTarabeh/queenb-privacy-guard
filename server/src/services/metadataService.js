@@ -9,7 +9,7 @@ export async function readMetadata(buffer) {
     if (!data) return result;
 
     result.hasMetadata = true;
-    if (data.latitude && data.longitude) {
+    if (Number.isFinite(data.latitude) && Number.isFinite(data.longitude)) {
       result.gps = { lat: Number(data.latitude.toFixed(5)), lon: Number(data.longitude.toFixed(5)) };
     }
     if (data.Make || data.Model) {
@@ -18,8 +18,8 @@ export async function readMetadata(buffer) {
     if (data.DateTimeOriginal) {
       result.takenAt = new Date(data.DateTimeOriginal).toISOString();
     }
-  } catch (err) {
-    console.warn("Could not read metadata:", err.message);
+  } catch {
+    console.warn("Could not read image metadata.");
   }
 
   return result;
