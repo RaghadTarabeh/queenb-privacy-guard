@@ -20,9 +20,9 @@ export async function setup({ realLocal = false, port = 0, detectors = {}, provi
     coverage: { face: "ok", person: "ok" }, reply: async () => completed([]),
   };
   class FakeClient {
-    responses = { create: async () => {
+    responses = { create: async request => {
       state.calls++;
-      return state.reply();
+      return state.reply(request);
     } };
   }
   mock.module("openai", { exports: { default: FakeClient } });

@@ -112,7 +112,12 @@ test("controller sends only approved fields and retains active analysis for Blur
   assert.equal(response.findings.filter(f=>f.box).length,ai.length);
   assert.deepEqual(response.findings.find(f=>f.type==="face").box,box);
   assert.equal(response.metadata.peopleDetection.person,"failed");
-  assert.equal(response.metadata.gps,gps);
+  assert.deepEqual(response.metadata,{hasMetadata:true,peopleDetection:{face:"ok",person:"failed"}});
+  assert.equal(response.findings.find(f=>f.type==="phone").text,"Phone number");
+  for(const finding of response.findings) {
+    assert.ok(Object.keys(finding).every(key=>["type","source","severity","label","tip","box","confidence","text"].includes(key)));
+  }
+  assert.doesNotMatch(JSON.stringify(response),/fixture|synthetic|fictional|12\.34|56\.78|untrusted/);
   assert.equal(response.riskLevel,"high");
 });
 for(const mode of ["rejected","missing ID"]) {

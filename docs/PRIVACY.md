@@ -21,7 +21,8 @@ Memory is released by the JavaScript runtime. The app does not keep references t
 
 - Text and barcode findings contain a category, label, tip, confidence and box. They do not contain the recognized text, the decoded code contents, partial masks or link hostnames.
 - Barcode and QR contents are decoded inside a worker thread to classify the code. The contents are not returned, logged or stored. The category itself can reveal what kind of information the code holds, for example `email` or `boarding_pass`.
-- `metadata.gps` (rounded to 5 decimals), `metadata.device` and `metadata.takenAt` are returned so the app can warn about them. GPS and device findings repeat these values in `value`. They come from the user's own photo and are not stored.
+- The scanner uses EXIF locally. The API returns a metadata presence flag and category warnings. It omits coordinates, device details, capture time and raw finding values. Only the four numeric region fields pass through each box.
+- Scan and History routes request `no-store` from HTTP caches. The active page still holds the report in memory.
 - Error responses contain one fixed message. Stack traces, file paths and provider errors are not returned.
 
 ## Online AI check
@@ -29,13 +30,20 @@ Memory is released by the JavaScript runtime. The app does not keep references t
 - It runs only when `VISION_ENABLED=true`, an `OPENAI_API_KEY` is set and the request contains exactly one `allowExternalAI=true` field. Consent is not reused for the next photo, and the checkbox resets after each photo.
 - The server sends an oriented, resized JPEG re-encoded without the original EXIF metadata. Visible information in the pixels, including readable codes, is still sent. Decoded barcode contents are not sent separately.
 - The request uses `store: false`. This does not mean the provider keeps nothing. See the provider's own data policy.
-- If the check is disabled, unavailable or fails, the report marks the scan as incomplete. Provider errors are not logged or returned.
+- If a requested check is unavailable or fails, the report marks it incomplete. An otherwise empty report gets a low-severity warning so the summary cannot indicate a safe scan. Provider errors are not returned by the app.
 
 ## Storage and history
 
 - Without `MONGO_URI` the server runs without a database and stores nothing.
 - With a database, each scan stores only `riskLevel` and the list of finding categories, plus generated ID and timestamps. No photos, boxes, text, coordinates, device names, decoded codes or provider replies are stored.
 - `GET /api/scans` returns `[]` until a trusted signed-in user exists. It never lists anonymous summaries.
+- Categories and timestamps can still be sensitive. This route has no automatic summary expiry. A disconnected client can prevent a new write, but cannot undo a write or provider request already in progress.
+
+## Browser state and verification scope
+
+The settings helper persists the blur level and skipped categories under `settings` in extension local storage when available, otherwise in localStorage. No scan image or report is written there by the app. The reviewed scan path has no sessionStorage or IndexedDB writes. Clear all removes blur areas and allows undo. The photo and report remain available, and downloading at that point can expose all visible information. A failed upload can retain its preview URL until replacement or page disposal.
+
+The Windows review used synthetic uploads, an isolated Chrome profile and mocked provider and database calls. Run `node --experimental-test-module-mocks --test test/scan-storage.test.js test/visionCoverage.test.js test/vision-privacy.test.js` from `server` to repeat the API checks. These tests do not establish provider retention, deployed proxy logging, database backups, browser memory erasure or what a user does with a downloaded copy.
 
 ## Downloaded photo
 

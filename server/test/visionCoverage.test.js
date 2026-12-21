@@ -1,5 +1,6 @@
 import { test, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import { setup, blank, completed, passport, box, secret } from "./fixtures/visionHarness.js";
 
 const { state, origin, close } = await setup();
@@ -23,6 +24,7 @@ async function scan(consent = ["true"], image = blank) {
   form.append("image", new Blob([image], { type: "image/png" }), "fixture.png");
   const res = await fetch(origin + "/api/scans", { method: "POST", body: form });
   assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
   const body = await res.text();
   for (const value of [secret, "mock-key-only", "output_text", "data:image", "mock-model"]) {
     assert.ok(!body.includes(value));
@@ -41,7 +43,10 @@ test("valid empty Vision is successful and distinct from no request or unavailab
     assert.ok(!("coverage" in (await scan(consent)).metadata));
   }
   process.env.VISION_ENABLED = "false";
-  assert.deepEqual((await scan()).metadata.coverage, { vision: "skipped" });
+  const skipped = await scan();
+  assert.deepEqual(skipped.metadata.coverage, { vision: "skipped" });
+  assert.equal(skipped.riskLevel, "low");
+  assert.deepEqual(state.writes.at(-1), { riskLevel: "low", findingTypes: ["other"] });
   process.env.VISION_ENABLED = "true";
   process.env.OPENAI_API_KEY = "  ";
   assert.deepEqual((await scan()).metadata.coverage, { vision: "skipped" });
@@ -64,12 +69,39 @@ for (const [name, reply] of [
     const report = await scan();
     assert.equal(state.calls, 1);
     assert.deepEqual(report.metadata.coverage, { vision: "failed" });
-    assert.deepEqual(report.findings, []);
-    assert.equal(report.riskLevel, "safe");
-    assert.deepEqual(state.writes, [{ riskLevel: "safe", findingTypes: [] }]);
+    assert.deepEqual(report.findings.map(f => [f.type, f.severity, f.label]),
+      [["other", "low", "Online check incomplete"]]);
+    assert.equal(report.riskLevel, "low");
+    assert.deepEqual(state.writes, [{ riskLevel: "low", findingTypes: ["other"] }]);
     assert.deepEqual(logs, []);
   });
 }
+
+test("only re-encoded pixels reach Vision, only categories reach storage", async () => {
+  const image = await sharp(blank).withExif({ IFD0: { Model: secret } }).jpeg().toBuffer();
+  assert.ok((await sharp(image).metadata()).exif);
+  state.metadata = { gps: { lat: 0, lon: 0 }, device: secret, takenAt: secret };
+  const types = ["phone", "email", "id_number", "credit_card", "address", "school"];
+  state.ocr = types.map(type => ({ type, text: secret, raw: secret, box: { ...box, raw: secret } }));
+  state.codes = [{ type: "qr_code", source: "barcode", payload: secret, box }];
+  let request;
+  state.reply = async input => { request = input; return completed([]); };
+  const report = await scan(["true"], image);
+  assert.equal(request.store, false);
+  assert.ok(!JSON.stringify(request).includes(secret));
+  const content = request.input[0].content;
+  assert.deepEqual(content.map(c => c.type), ["input_text", "input_image"]);
+  const jpeg = Buffer.from(content[1].image_url.split(",")[1], "base64");
+  assert.equal((await sharp(jpeg).metadata()).exif, undefined);
+  assert.equal(report.metadata.hasMetadata, true);
+  assert.ok(!("gps" in report.metadata));
+  assert.ok(report.findings.every(f => !("value" in f)));
+  assert.deepEqual(report.findings.find(f => f.type === "phone").box, box);
+  assert.deepEqual(state.writes, [{ riskLevel: "high", findingTypes: ["gps", "device", "qr_code", ...types] }]);
+  const history = await fetch(origin + "/api/scans");
+  assert.equal(history.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await history.json(), []);
+});
 
 test("Vision image preparation failed before an external call", async () => {
   const report = await scan(["true"], Buffer.from("synthetic-invalid"));

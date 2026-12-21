@@ -63,9 +63,6 @@ Only after the user opts in for that image, add `-F "allowExternalAI=true"` to t
   ],
   "metadata": {
     "hasMetadata": false,
-    "gps": null,
-    "device": null,
-    "takenAt": null,
     "peopleDetection": { "face": "ok", "person": "ok" },
     "coverage": { "vision": "failed" }
   }
@@ -85,7 +82,7 @@ The only public `source` values produced by `riskService.buildReport` are **`met
 
 | Origin | Public `source` | Details |
 | --- | --- | --- |
-| File GPS or device | `metadata` | `value` contains the GPS object or device string. These findings have no blur box. |
+| File GPS or device | `metadata` | Presence warning only, without a value or blur box. |
 | Local OCR, face or person detector | `image` | Text is represented by a generic category description. |
 | Local barcode/QR decoder | `image` | Internal `source: "barcode"` guides merging and field filtering before serialization. |
 | Optional online Vision | `image` | Internal `source: "vision"` is normalized when building the report. Provider descriptions and raw replies are omitted. |
@@ -104,16 +101,15 @@ Conditional fields:
 - `box` contains normalized `x`, `y`, `width` and `height` relative to the oriented image. The origin is the top-left corner. Multiply horizontal values by the displayed image width and vertical values by its height. Create a blur area only when a box exists. A landmark or technical warning can lack a box.
 - `confidence` is a detector score from 0 to 1 when available. `demo: true` marks synthetic mock findings.
 - `text` is optional. Never rely on it for display or blur. The barcode worker classifies content internally. Barcode-derived findings allow only the five common fields, `box` and `confidence`. They exclude decoded or partially masked text, domains, itinerary details, previews and internal comparison keys. Visible text outside a code can be detected separately by OCR.
-- `value` is for metadata findings. The active response may contain sensitive location and device information even though these values are excluded from storage.
+- Scan and History responses use `Cache-Control: no-store`. The scan response projects findings onto public fields and regenerates optional text from the category.
 
 ### File metadata
 
 | Field | Type and meaning |
 | --- | --- |
-| `hasMetadata` | Boolean indicating that the metadata parser returned data. It can be true even when all three fields below are null. |
-| `gps` | Object with numeric `lat` and `lon`, or `null`. The current extractor requires both values to be truthy, so zero coordinates can be omitted. |
-| `device` | Camera make and/or model string, or `null`. |
-| `takenAt` | ISO timestamp from the original capture date, or `null`. It does not create a separate finding. |
+| `hasMetadata` | Boolean indicating that the parser detected metadata. A capture date alone does not create a finding. |
+
+Clients migrating from older responses should check finding types for `gps` and `device`. The API omits `metadata.gps`, `metadata.device`, `metadata.takenAt` and finding `value`. Coordinates on either zero axis still trigger the GPS warning.
 
 ### Detector coverage
 
@@ -138,7 +134,7 @@ When this object is present and either status differs from `ok`, show an incompl
 | `skipped` | Vision was disabled, had no usable key, or the server was in mock mode. No online call was made. |
 | `failed` | Preparation, execution or validation failed. Examples include a timeout, rejection or unusable response. A partially invalid list may still contribute valid findings. |
 
-**Frontend handling.** Remember whether the current upload requested Vision. If requested, treat any value other than `ok`, including absent coverage from an older server, as unconfirmed. Absence is normal without consent. Vision failure alone adds no finding or risk points. A report with `riskLevel: "safe"` and an empty array can therefore be incomplete.
+**Frontend handling.** Remember whether the current upload requested Vision. If requested, treat any value other than `ok`, including absent coverage from an older server, as unconfirmed. Absence is normal without consent. If Vision failed or was skipped and the report would otherwise be empty, the API returns a low-severity `other` warning labeled `Online check incomplete` without a box. Its summary is `low` with category `other`. Existing detections retain their severity and boxes. Coverage remains the authoritative signal for completeness.
 
 Show one **Scan incomplete** warning naming the affected checks. Suppress the green success message while incomplete. Keep genuine findings, their risk badge and their blur regions. Never interpret a missing people status object as proof of successful detection or show demo results as a clean scan.
 

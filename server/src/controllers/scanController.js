@@ -1,11 +1,26 @@
 import { readMetadata } from "../services/metadataService.js";
 import { analyzeImage } from "../services/aiService.js";
 import { buildReport } from "../services/riskService.js";
+import { maskText } from "../services/textRules.js";
 import Scan from "../models/Scan.js";
 import { isDBConnected } from "../config/db.js";
 import { historySummary, saveSummary } from "../services/scanStorage.js";
 import { isObjectIdOrHexString } from "mongoose";
 import sharp from "sharp";
+
+// Keep detector internals and EXIF values out of the response, including
+// extra properties attached to a box. Labels and tips come from risk rules.
+function publicFinding({ type, source, severity, label, tip, box, confidence, demo, text }) {
+  const finding = { type, source, severity, label, tip };
+  if (box) {
+    const { x, y, width, height } = box;
+    if ([x, y, width, height].every(Number.isFinite)) finding.box = { x, y, width, height };
+  }
+  if (Number.isFinite(confidence)) finding.confidence = confidence;
+  if (demo === true) finding.demo = true;
+  if (typeof text === "string") finding.text = maskText(type);
+  return finding;
+}
 
 export async function createScan(req, res, next) {
   try {
@@ -16,7 +31,8 @@ export async function createScan(req, res, next) {
     const buffer = req.file.buffer;
 
     // 1. Hidden data inside the file (GPS, device, date)
-    const metadata = await readMetadata(buffer);
+    const file = await readMetadata(buffer);
+    const metadata = { hasMetadata: file.hasMetadata === true || !!(file.gps || file.device || file.takenAt) };
     if (res.destroyed) return;
 
     // 2. Things that can be SEEN in the image (AI)
@@ -33,7 +49,18 @@ export async function createScan(req, res, next) {
     }
 
     // 3. Combine everything into one report with a risk level
-    const report = buildReport({ metadata, aiFindings });
+    const result = buildReport({
+      metadata: { ...metadata, gps: !!file.gps, device: !!file.device }, aiFindings,
+    });
+    const report = { riskLevel: result.riskLevel, findings: result.findings.map(publicFinding), metadata };
+    // History has no coverage fields. Never save an incomplete empty check as safe.
+    if (allowExternalAI && metadata.coverage.vision !== "ok" && !report.findings.length) {
+      report.riskLevel = "low";
+      report.findings.push({
+        type: "other", source: "image", severity: "low", label: "Online check incomplete",
+        tip: "Review the photo before sharing. The online check could not be completed.",
+      });
+    }
 
     // 4. Optional anonymous category summary. No request data or owner supplied by the client.
     const scanId = await saveSummary(report, Scan, isDBConnected);

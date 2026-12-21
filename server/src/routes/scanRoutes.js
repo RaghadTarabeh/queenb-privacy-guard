@@ -4,6 +4,11 @@ import { createScan, getScanHistory } from "../controllers/scanController.js";
 
 const router = Router();
 
+router.use((req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
 // POST /api/scans      -> send an image, get back the analysis
 const receiveImage = upload.single("image");
 router.post("/", (req, res, next) => {
