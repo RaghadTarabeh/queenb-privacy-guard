@@ -3,7 +3,7 @@
 // A fallback for isolated printed numerals, never a letter substitution table.
 // Match the ink against local font glyphs. Only the synthetic reference shapes
 // survive a request. Reject joined, ambiguous or low-contrast components.
-function components(data, width, height) {
+function components(data, width, height, splitAt = -1) {
   const parts = [];
   let current;
   for (let x=0; x<width; x++) {
@@ -14,7 +14,7 @@ function components(data, width, height) {
       bottom=y;
     }
     if (bottom<0) { current=undefined; continue; }
-    if (!current) {
+    if (!current || x === splitAt) {
       current={left:x,top,bottom};
       parts.push(current);
     }
@@ -35,7 +35,7 @@ function components(data, width, height) {
   return parts;
 }
 
-let atlas, smallAtlas;
+let atlas, smallAtlas, extraAtlas;
 async function references(fonts=["Arial 32","Tahoma 40","Arial 48"]) {
   const samples=[];
   for (const font of fonts) {
@@ -124,7 +124,28 @@ function splitPhonePair(parts, pixels, width, height, mid, light, range) {
   return { refined, widest };
 }
 
-export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame, labelType }={}) {
+// A pair of full-size printed digits may touch at one pixel. Require a
+// unique narrow connection, independent of the ID checksum or digit values.
+function splitIdPair(parts, ink, width, height, samples) {
+  const [wide, peer] = [...parts].sort((a,b) => b.w - a.w);
+  if (wide.w < peer.w * 1.5 || wide.h < Math.max(...parts.map(p => p.h)) * .8 ||
+      classify(wide, samples)) return null;
+  const margin = Math.ceil(wide.w / 3);
+  let cut;
+  for (let x = wide.left + margin; x <= wide.right + 1 - margin; x++) {
+    let links = 0;
+    for (let y = wide.top; y <= wide.bottom; y++) {
+      const i = y * width + x;
+      if (ink[i-1] && ink[i]) links++;
+    }
+    if (links !== 1) continue;
+    if (cut !== undefined) return null;
+    cut = x;
+  }
+  return cut === undefined ? null : components(ink, width, height, cut);
+}
+
+export async function readDigitGroups(image, size, b, { arabicPhone=false, pixels:frame, labelType, arabicLine=false, mixedToken }={}) {
   const left=Math.max(0,b.x0-3), top=Math.max(0,b.y0-3);
   const width=Math.min(size.width,b.x1+3)-left, height=Math.min(size.height,b.y1+3)-top;
   if (width<5 || height<9 || width>800 || height>96) return null;
@@ -188,10 +209,16 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   let maxH=Math.max(...parts.map(p=>p.h));
   if (maxH<8) return null;
   const dash=p=>p.w>2*p.h && p.h<maxH*.3;
+  if (mixedToken && (parts.length !== 11 || !dash(parts[3]) || parts.filter(dash).length !== 1)) return null;
   // Unlabelled RTL numbers need stronger evidence than labelled lines.
   // Require a separator and a complete run of separately readable glyphs.
   if(arabicPhone && !split && (![10,11].includes(parts.length)||parts.filter(dash).length!==1))return null;
   let samples=await (atlas ??= references().catch(()=>[]));
+  const joinedId = labelType === "id_number" && parts.length === 8;
+  if (joinedId) {
+    parts = splitIdPair(parts, ink, width, height, samples);
+    if (parts?.length !== 9) return null;
+  }
   if(arabicPhone){
     const small=await (smallAtlas ??= references(["Arial","Tahoma","Segoe UI"]
       .flatMap(font=>[14,20,28].map(px=>font+" "+px))).catch(()=>[]));
@@ -206,7 +233,7 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   const groups=[""];
   const labelledId = labelType === "id_number" && parts.length === 9;
   const labelledMobile = labelType === "phone" && parts.length === 10;
-  let clearArabic = 0, ties = 0;
+  let clearArabic = 0, ties = 0, expanded;
   let prev, arabic=0, similarity=1;
   for (const p of parts) {
     if (dash(p)) { prev=undefined; continue; }
@@ -215,7 +242,15 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     const gap = arabicPhone && prev?.h < maxH*.45 ? maxH : maxH*.8;
     if (groups.at(-1) && (!prev || p.left-prev.right>gap)) groups.push("");
     let result=classify(p,samples);
-    if (!result && (labelledId || labelledMobile)) {
+    // Font hinting changes short strokes. Only expand the references for
+    // a labelled or independently corroborated token, using the same limits.
+    if (!result && (labelledId || labelType === "phone" || labelType === "address" || mixedToken)) {
+      extraAtlas ??= references(["Arial","Tahoma","Segoe UI","Times New Roman"]
+        .flatMap(font => [24,30,36,42].map(px => font+" "+px))).catch(()=>[]);
+      expanded ??= samples.concat(await extraAtlas);
+      result = classify(p, expanded);
+    }
+    if (!result && ((!joinedId && labelledId) || labelledMobile)) {
       result = tiedFive(p, samples);
       ties++;
     } else if (result?.clearArabic) clearArabic++;
@@ -223,12 +258,19 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
     similarity=Math.min(similarity,result.similarity);
     if (result.arabic) arabic++;
     const {digit}=result;
+    if (mixedToken) {
+      const expected = mixedToken[groups.join("").length];
+      if (result.arabic ? !result.clearArabic || /\d/.test(expected) : digit !== expected) return null;
+    }
     if (p.h<maxH*.45 && digit!=="0") return null;
     groups[groups.length-1]+=digit;
     prev=p;
   }
-  if(arabicPhone && (groups.length!==2 || groups[0].length!==7))return null;
-  if (parts !== original && !/^05\d$/.test(groups[1])) return null;
+  if (mixedToken) {
+    if (groups.length !== 2 || !/^05\d$/.test(groups[0]) || groups[1].length !== 7 || !arabic) return null;
+  } else if(arabicPhone && (groups.length!==2 || groups[0].length!==7))return null;
+  if ((arabicLine || joinedId) && (groups.length !== 1 || clearArabic !== parts.length)) return null;
+  if (arabicPhone && parts !== original && !/^05\d$/.test(groups[1])) return null;
   if (ties) {
     // Never count an inferred glyph as evidence for another. The caller
     // still checks the full labelled number (including the ID checksum).

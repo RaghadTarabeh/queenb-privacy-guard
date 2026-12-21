@@ -140,6 +140,10 @@ export async function ocrAnalyze(buffer) {
   if (!empty && findings.length >= 2 && signs.length >= 2 &&
       /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(passes[1].value.data.text)) {
     await retryBands(image, info, findings, evidence, signs);
+  } else if (!empty && findings.length === 1 && findings[0].type === "address" &&
+      /^حي\s/u.test(evidence.get(findings[0]) || "")) {
+    // A short building line can disappear below a recognized district.
+    await retryBands(image, info, findings, evidence, signs, findings[0].box);
   }
   await recoverDigits(passes[1].value.data, image, info, findings, evidence);
   // A blank frame already spent its two band retries above.
@@ -256,7 +260,22 @@ async function retryPhones(image, size, findings, evidence, passes, pixels) {
     if(findings.some(f=>iou(f.box,box)>.15)||excluded.some(b=>iou(b,box)>.1))continue;
     if(prose.some(b=>iou(b,box)>.2))continue;
     if(!budget--)break;
-    const glyphs=await readDigitGroups(image,size,{x0:left,y0:top,x1:left+w,y1:top+h},{arabicPhone:true,pixels});
+    const region = {x0:left,y0:top,x1:left+w,y1:top+h};
+    let glyphs=await readDigitGroups(image,size,region,{arabicPhone:true,pixels});
+    // An English reader can preserve the mobile format and Western digits
+    // but mistake Arabic glyphs for letters or symbols. Require agreement
+    // with every Western digit and a clear Arabic shape at each other slot.
+    if (!glyphs) {
+      for (const line of lines) {
+        const token = line.text.trim();
+        if (!(line.confidence >= MIN_CONFIDENCE) ||
+            !/^05[\d\p{L}\p{Sc}]-[\d\p{L}\p{Sc}]{7}$/u.test(token) ||
+            ![1,2].includes(token.replace(/[\d-]/g,"").length) ||
+            iou(normalizedBox(line.words || [],size),box) <= .65) continue;
+        glyphs = await readDigitGroups(image,size,region,{pixels,mixedToken:token.replace("-","")});
+        break;
+      }
+    }
     if(glyphs && findSensitiveText(glyphs.digits).some(m=>m.type==="phone"&&m.text===glyphs.digits)){
       const phone={type:"phone",text:maskText("phone"),box:normalizedBox([{bbox:glyphs.bbox}],size),
         confidence:glyphs.similarity};
@@ -320,28 +339,53 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   return true;
 }
 
-async function retryBands(image, size, findings, evidence, signs = null) {
+async function retryBands(image, size, findings, evidence, signs = null, district = null) {
   // textBands caps work at two crops of <=440k output pixels each. Queue
   // delay must not silently suppress the second band.
   const frame = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+  const rows = signs?.map(l => bounds(l.words || [])).filter(Boolean);
+  const bands = [];
   for (const {scale,...rect} of textBands(frame)) {
-    if (signs) {
-      const rows = signs.map(l => bounds(l.words || [])).filter(Boolean);
+    if (rows) {
       const bottom = rect.top + rect.height;
-      if (!rows.some(r => r.y1 <= rect.top) ||
-          !rows.some(r => r.y0 >= bottom) ||
-          rows.some(r => r.y1 > rect.top && r.y0 < bottom)) continue;
+      if (rows.some(r => r.y1 > rect.top && r.y0 < bottom)) continue;
+      if (district) {
+        const gap = rect.top - (district.y + district.height) * size.height;
+        if (gap < 0 || gap > district.height * size.height ||
+            Math.abs(rect.left - district.x * size.width) > rect.height) continue;
+      } else if (!rows.some(r => r.y1 <= rect.top) || !rows.some(r => r.y0 >= bottom)) continue;
     }
     const crop = await sharp(frame.data, { raw: frame.info }).extract(rect)
       .resize(rect.width*scale).png({ compressionLevel: 1 }).toBuffer();
     const {data} = await readers[1].use(w => w.recognize(crop,
       {tessedit_pageseg_mode:"7"}, {blocks:true}));
-    const matches = locateLines(linesOf(data), {width:rect.width*scale,height:rect.height*scale}, evidence);
+    const lines = linesOf(data);
+    if (!signs) bands.push({ rect, lines });
+    const matches = locateLines(lines, {width:rect.width*scale,height:rect.height*scale}, evidence);
     for (const match of matches) {
-      if (signs && match.type !== "street_sign") continue;
+      if (district) {
+        if (match.type !== "address" || !/^(?:بناية|شقة)\s+\d{1,4}$/u.test(evidence.get(match))) continue;
+      } else if (signs && match.type !== "street_sign") continue;
       if (projectCrop(match,rect,size,scale)) findings.push(match);
     }
+    if (district) break;
   }
+  if (findings.length || bands.length !== 2) return;
+  // Chat bubbles may be on opposite sides. Reuse the two existing
+  // readings in physical order and require an unambiguous Arabic run.
+  const [upper, lower] = bands.sort((a,b) => a.rect.top - b.rect.top);
+  const label = upper.lines.length === 1 && indexLine(upper.lines[0]);
+  const { left, top, width, height } = lower.rect;
+  const gap = top - upper.rect.top - upper.rect.height;
+  if (!label || !/^(?:\p{Script=Arabic}+\s+)?(?:رقمي|هاتفي|رقم الهاتف)[:：]?$/u.test(label.text) ||
+      unrelatedNumberPrefix(label.text.split(/\s/)[0]) || gap < 0 || gap > 3 * height) return;
+  const result = await readDigitGroups(image, size,
+    { x0:left, y0:top, x1:left+width, y1:top+height }, { labelType:"phone", arabicLine:true });
+  if (!result || !findSensitiveText(result.digits).some(m => m.type === "phone" && m.text === result.digits)) return;
+  const finding = { type:"phone", text:maskText("phone"), box:normalizedBox([result],size),
+    confidence:Math.min(label.confidence/100, result.similarity) };
+  evidence.set(finding,result.digits);
+  findings.push(finding);
 }
 
 // Never guess a missing character. Re-read a small region and require a
