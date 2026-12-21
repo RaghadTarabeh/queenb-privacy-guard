@@ -57,7 +57,7 @@ export async function createScan(req, res, next) {
     if (allowExternalAI && metadata.coverage.vision !== "ok" && !report.findings.length) {
       report.riskLevel = "low";
       report.findings.push({
-        type: "other", source: "image", severity: "low", label: "Online check incomplete",
+        type: "other", source: "image", severity: "low", label: "Incomplete scan",
         tip: "Review the photo before sharing. The online check could not be completed.",
       });
     }

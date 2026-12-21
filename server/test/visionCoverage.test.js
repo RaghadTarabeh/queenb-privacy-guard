@@ -70,7 +70,7 @@ for (const [name, reply] of [
     assert.equal(state.calls, 1);
     assert.deepEqual(report.metadata.coverage, { vision: "failed" });
     assert.deepEqual(report.findings.map(f => [f.type, f.severity, f.label]),
-      [["other", "low", "Online check incomplete"]]);
+      [["other", "low", "Incomplete scan"]]);
     assert.equal(report.riskLevel, "low");
     assert.deepEqual(state.writes, [{ riskLevel: "low", findingTypes: ["other"] }]);
     assert.deepEqual(logs, []);
