@@ -2,6 +2,7 @@
 export const advisorTranslations = {
   en: {
     title: "Privacy Advisor",
+    subtitle: "Understand the risk. Know how to stay protected.",
     riskLevel: "Risk level",
     explanation: "Why is this dangerous?",
     recommendation: "What should you do?",
@@ -20,6 +21,7 @@ export const advisorTranslations = {
 
   he: {
     title: "יועץ פרטיות",
+    subtitle: "להבין את הסיכון. לדעת איך להתגונן.",
     riskLevel: "רמת סיכון",
     explanation: "למה זה מסוכן?",
     recommendation: "מה כדאי לעשות?",
@@ -38,6 +40,7 @@ export const advisorTranslations = {
 
   ar: {
     title: "مستشار الخصوصية",
+    subtitle: "افهم المخاطر. وتعرّف على كيفية حماية خصوصيتك.",
     riskLevel: "مستوى الخطورة",
     explanation: "لماذا هذا خطير؟",
     recommendation: "ماذا يجب أن تفعل؟",

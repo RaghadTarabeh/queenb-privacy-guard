@@ -225,12 +225,20 @@ export default function App() {
           onAllowExternalAIChange={setAllowExternalAI}
         />
 
-        <RiskReport report={report} loading={loading} />
+               {!report && (
+          <RiskReport report={report} loading={loading} />
+        )}
 
         {error && <ScanStatus error={error} />}
 
         {report && (
           <>
+            <div className="scan-results-column">
+              <RiskReport report={report} loading={loading} />
+
+              <Advisor report={report} />
+            </div>
+
             <div className="scan-photo">
               <ImagePreview
                 imageUrl={imageUrl}
@@ -242,8 +250,6 @@ export default function App() {
                 canUndo={history.length > 0}
               />
             </div>
-
-            <Advisor report={report} />
           </>
         )}
       </main>
