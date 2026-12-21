@@ -20,7 +20,7 @@ function line(text, left, top, width) {
 }
 
 test("contextual glyph recovery requires independent evidence", async t => {
-  let lines, bands, phones, crops, calls;
+  let lines, bands, phones, crops, calls, lastMode;
   t.mock.module("sharp", { exports: { default(input, options) {
     if (!input?.text?.text) return sharp(input, options);
     const { text, font } = input.text;
@@ -33,7 +33,8 @@ test("contextual glyph recovery requires independent evidence", async t => {
     phoneBands: () => phones, trimPhonePadding() {},
   } });
   t.mock.module("tesseract.js", { exports: { OEM:{ LSTM_ONLY:1 },
-    createWorker: async languages => ({ async recognize() {
+    createWorker: async languages => ({ async recognize(input, options) {
+      lastMode = options?.tessedit_pageseg_mode;
       calls++;
       const rows = calls > 2 ? crops.shift() ?? [] : languages.includes("ara") ? lines : [];
       return { data:{ text:rows.map(r => r.text).join("\n"), blocks:[{ paragraphs:[{ lines:rows }] }] } };
@@ -41,7 +42,7 @@ test("contextual glyph recovery requires independent evidence", async t => {
   } });
   const { ocrAnalyze } = await import("../src/services/ocrService.js");
   const raw = { width:640, height:180, channels:1 };
-  async function run(printed, { label, mixed, chat, join, district } = {}) {
+  async function run(printed, { label, mixed, chat, join, district, heading } = {}) {
     const pixels = Buffer.alloc(raw.width * raw.height, 255);
     const left = chat ? 340 : 38, top = 92;
     let x = left;
@@ -61,6 +62,12 @@ test("contextual glyph recovery requires independent evidence", async t => {
     const width = x-left-4, rect = { left,top,width,height:16,scale:2 };
     calls = 0;
     lines = label ? [line(label,38,52,100),line("unreadable",left,top,width)] : [];
+    if (heading) {
+      const street = line("شارع",left+width+64,top,48);
+      street.words.unshift(...line("IV",left,top,width).words);
+      street.words.push(...line("الورد",left+width+6,top,52).words);
+      lines = [line(heading,left,top-30,95),street];
+    }
     phones = mixed ? [{ ...rect, top:top-2, height:20 }] : [];
     if (mixed) lines = [line(mixed,left,top,width)];
     bands = [];
@@ -87,9 +94,15 @@ test("contextual glyph recovery requires independent evidence", async t => {
     return hits.map(h => h.type);
   }
 
+  await t.test("a misplaced house token needs a nearby home label and readable digits", async () => {
+    assert.deepEqual(await run("٣٨",{heading:"عنوان المنزل"}),["address"]);
+    assert.deepEqual(await run("٣٨",{heading:"رقم الطلب"}),[]);
+    assert.deepEqual(await run("XY",{heading:"عنوان المنزل"}),[]);
+  });
   await t.test("Arabic landline under an independent chat label in reverse band order", async () => {
     assert.deepEqual(await run("٠٤٨٦٢٣٧١٩",{chat:"رقم الهاتف"}),["phone"]);
     assert.equal(calls,4);
+    assert.equal(lastMode,"13");
     for (const chat of ["رقم الطلب","السعر","عنوان المنزل"]) {
       assert.deepEqual(await run("٠٤٨٦٢٣٧١٩",{chat}),[]);
     }
@@ -122,4 +135,14 @@ test("unrelated numbers do not qualify as phones or IDs", () => {
     "0527846319%","2026-09-17","048623719 x 600 px","ID 246813793","SKU 246813794","987654321012"]) {
     assert.ok(!findSensitiveText(text).some(m => ["phone","id_number"].includes(m.type)));
   }
+});
+
+
+test("sloped address has room for the outer ink after canvas rounding", async () => {
+  const { locateLines } = await import("../src/services/ocrService.js");
+  const words = ["49","Maple","Street"].map((text,i) => line(text,30+i*52,150-i*5,48).words[0]);
+  const [hit] = locateLines([{confidence:95,words}], {width:640,height:300});
+  assert.equal(hit.type,"address");
+  assert.ok(Math.round(hit.box.y*300) <= 137);
+  assert.ok(Math.round((hit.box.y+hit.box.height)*300) >= 169);
 });

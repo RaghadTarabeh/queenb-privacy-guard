@@ -355,18 +355,25 @@ async function retryBands(image, size, findings, evidence, signs = null, distric
             Math.abs(rect.left - district.x * size.width) > rect.height) continue;
       } else if (!rows.some(r => r.y1 <= rect.top) || !rows.some(r => r.y0 >= bottom)) continue;
     }
+    // A short label opposite a lower chat bubble can disappear in single-line mode.
+    // Keep the same two reads and project boxes using the actual resize factor.
+    const lowerBand = bands[0]?.rect;
+    const chatLabel = lowerBand && rect.top + rect.height <= lowerBand.top &&
+      lowerBand.top - rect.top - rect.height <= 3 * lowerBand.height &&
+      (rect.left + rect.width <= lowerBand.left || lowerBand.left + lowerBand.width <= rect.left);
+    const factor = chatLabel ? 2 : scale;
     const crop = await sharp(frame.data, { raw: frame.info }).extract(rect)
-      .resize(rect.width*scale).png({ compressionLevel: 1 }).toBuffer();
+      .resize(rect.width*factor).png({ compressionLevel: 1 }).toBuffer();
     const {data} = await readers[1].use(w => w.recognize(crop,
-      {tessedit_pageseg_mode:"7"}, {blocks:true}));
+      {tessedit_pageseg_mode:chatLabel ? "13" : "7"}, {blocks:true}));
     const lines = linesOf(data);
     if (!signs) bands.push({ rect, lines });
-    const matches = locateLines(lines, {width:rect.width*scale,height:rect.height*scale}, evidence);
+    const matches = locateLines(lines, {width:rect.width*factor,height:rect.height*factor}, evidence);
     for (const match of matches) {
       if (district) {
         if (match.type !== "address" || !/^(?:بناية|شقة)\s+\d{1,4}$/u.test(evidence.get(match))) continue;
       } else if (signs && match.type !== "street_sign") continue;
-      if (projectCrop(match,rect,size,scale)) findings.push(match);
+      if (projectCrop(match,rect,size,factor)) findings.push(match);
     }
     if (district) break;
   }
@@ -452,7 +459,25 @@ async function retryLines(passes, findings, image, size, evidence) {
 async function recoverDigits(data, image, size, findings, evidence) {
   const lines = linesOf(data);
   let budget = 3;
-  for (const [i, raw] of lines.entries()) {
+  for (const [i, source] of lines.entries()) {
+    let raw = source;
+    // Mixed-direction OCR can put the leftmost house number before the Arabic street.
+    // Only reorder a compact token beside a labelled street, then verify its pixels.
+    const first = source.words?.[0];
+    if (i && /^[a-z]{1,4}$/i.test(first?.text) &&
+        /^عنوان (?:المنزل|البيت)$/.test(indexLine(lines[i-1])?.text ?? "")) {
+      const rest = source.words.slice(1);
+      const streetBox = bounds(rest);
+      const header = bounds(lines[i-1].words);
+      const b = bounds([first]);
+      if (header && b && streetBox && b.y0 >= header.y1 &&
+          b.y0 - header.y1 <= 2 * (header.y1 - header.y0) &&
+          header.x0 < streetBox.x1 && header.x1 > b.x0 && b.x1 <= streetBox.x0 && streetBox.x0 - b.x1 <= b.y1 - b.y0 &&
+          b.y0 < streetBox.y1 && b.y1 > streetBox.y0 &&
+          /^(?:شارع|طريق)\s/.test(indexLine({ ...source, words:rest })?.text ?? "")) {
+        raw = { ...source, words:[...rest, first] };
+      }
+    }
     const line = indexLine(raw);
     if (!line) continue;
     const label = line.text.trim();
@@ -558,7 +583,12 @@ function normalizedBox(words, { width, height }, type) {
   const b = bounds(words);
   if (!b || !(width > 0 && height > 0) || b.x1 <= 0 || b.y1 <= 0 || b.x0 >= width || b.y0 >= height) return null;
   // Keep every matched word intact, with a gutter for antialiased edges.
-  const pad = textPadding(type);
+  // Allow for sloped address baselines near the ends of a rotated line.
+  const start = words[0]?.bbox, end = words.at(-1)?.bbox;
+  const tilted = type === "address" && words.length >= 3 && start && end &&
+    Math.abs(start.y0 - end.y0) >= 5 && Math.abs(start.y1 - end.y1) >= 5 &&
+    (start.y0 - end.y0) * (start.y1 - end.y1) > 0;
+  const pad = textPadding(type) + (tilted ? 2 : 0);
   const x = Math.max(0, b.x0 - pad) / width;
   const y = Math.max(0, b.y0 - pad) / height;
   return { x, y, width: Math.min(1, (b.x1 + pad) / width) - x,
