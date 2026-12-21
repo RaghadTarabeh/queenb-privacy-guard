@@ -11,11 +11,12 @@ import Advisor from "./components/Advisor.jsx";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
 
-function createDetectedAreas(
+export function createDetectedAreas(
   findings,
   level = DEFAULT_SETTINGS.defaultLevel,
   skipTypes = DEFAULT_SETTINGS.skipTypes,
 ) {
+  const normalizedSkipTypes = Array.isArray(skipTypes) ? skipTypes : DEFAULT_SETTINGS.skipTypes;
   return findings
     .filter((finding) => finding.box)
     .map((finding, index) => ({
@@ -25,8 +26,25 @@ function createDetectedAreas(
       findingType: finding.type,
       source: "auto",
       level,
-      blurred: !skipTypes.includes(finding.type),
+      blurred: !normalizedSkipTypes.includes(finding.type),
     }));
+}
+
+export function pushAreaHistory(areas, history, nextAreas) {
+  return { areas: nextAreas, history: [...history, areas] };
+}
+
+export function undoAreaHistory(areas, history) {
+  if (!history.length) return { areas, history };
+  return {
+    areas: history[history.length - 1],
+    history: history.slice(0, -1),
+  };
+}
+
+export function clearAllAreaHistory(areas, history) {
+  if (!areas.length) return { areas, history };
+  return { areas: [], history: [...history, areas] };
 }
 
 export default function App() {
@@ -137,20 +155,21 @@ export default function App() {
   }
 
   function updateAreas(nextAreas) {
-    setHistory((prev) => [...prev, areas]);
-    setAreas(nextAreas);
+    const next = pushAreaHistory(areas, history, nextAreas);
+    setHistory(next.history);
+    setAreas(next.areas);
   }
 
   function undo() {
-    if (!history.length) return;
-    setAreas(history[history.length - 1]);
-    setHistory((prev) => prev.slice(0, -1));
+    const next = undoAreaHistory(areas, history);
+    setAreas(next.areas);
+    setHistory(next.history);
   }
 
   function clearAll() {
-    if (!areas.length) return;
-    setHistory((prev) => [...prev, areas]);
-    setAreas([]);
+    const next = clearAllAreaHistory(areas, history);
+    setAreas(next.areas);
+    setHistory(next.history);
   }
 
   return (
