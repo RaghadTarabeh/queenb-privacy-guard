@@ -76,7 +76,7 @@ function blurArea(source, output, box, size) {
   }
 }
 
-export function downloadCanvas(canvas, fileName = " -safe-photo.jpg") {
+export function downloadCanvas(canvas, fileName = "queenb-safe-photo.jpg") {
   canvas.toBlob(
     (blob) => {
       const a = document.createElement("a");
