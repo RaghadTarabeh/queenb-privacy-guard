@@ -271,15 +271,19 @@ export async function readDigitGroups(image, size, b, { arabicPhone=false, pixel
   } else if(arabicPhone && (groups.length!==2 || groups[0].length!==7))return null;
   if ((arabicLine || joinedId) && (groups.length !== 1 || clearArabic !== parts.length)) return null;
   if (arabicPhone && parts !== original && !/^05\d$/.test(groups[1])) return null;
+  // A tightly set RTL mobile can arrive as one group whether or not a glyph
+  // was tied. Without a tie, every digit must be clearly Arabic and the
+  // visual order must already end with the mobile prefix.
+  if (labelledMobile && clearArabic + ties === parts.length && groups.length === 1 &&
+      (ties || /05[0-9]$/.test(groups[0])) && hasRtlMobileSpacing(parts)) {
+    const digits = groups[0];
+    groups.splice(0, 1, digits.slice(0, 4), digits.slice(4, 7), digits.slice(7));
+  }
   if (ties) {
     // Never count an inferred glyph as evidence for another. The caller
     // still checks the full labelled number (including the ID checksum).
     if (clearArabic < 8 || clearArabic + ties !== parts.length) return null;
     if (labelledId && groups.length !== 1) return null;
-    if (labelledMobile && groups.length === 1 && hasRtlMobileSpacing(parts)) {
-      const digits = groups[0];
-      groups.splice(0, 1, digits.slice(0, 4), digits.slice(4, 7), digits.slice(7));
-    }
     // Phones have no checksum. Require a full RTL 4-3-3 layout, including
     // an independently read Arabic zero in the mobile prefix.
     if (labelledMobile && !(groups.length === 3 && groups[0].length === 4 &&

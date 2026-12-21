@@ -152,5 +152,47 @@ test("labelled digit recovery requires independent script evidence and validates
       await check(phone, value, [], true, gaps);
     }
   });
+
+  // With the expanded references the Linux five is read directly, so no glyph
+  // is tied. The RTL 4-3-3 regrouping must not depend on a tie.
+  await t.test("Linux place coordinates regroup a fully read Arabic mobile with no tied glyph", async () => {
+    const { readDigitGroups } = await import("../src/services/digitShapes.js");
+    const cells = [[4,15],[18,29],[31,42],[46,60],[72,76],[80,91],[95,109],[120,124],[129,140],[145,156]];
+    const size = { width: 162, height: 29 };
+    const box = { x0: 4, x1: 157, y0: 4, y1: 25 };
+    async function read(chars, options) {
+      const pixels = Buffer.alloc(size.width * size.height, 255);
+      for (const [i, [left, right]] of cells.entries()) {
+        const width = right - left + 1;
+        const ink = width === 5 ? narrowGlyph(chars[i]) : glyph(chars[i]);
+        for (let y = 0; y < 21; y++) for (let x = 0; x < width; x++) {
+          const pos = width === 5 ? y * 5 + x : Math.floor((y + .5) * 16 / 21) * 12 + Math.floor((x + .5) * 12 / width);
+          if (ink[pos]) pixels[(y + 4) * size.width + left + x] = 0;
+        }
+      }
+      return readDigitGroups(null, size, box, { pixels, ...options });
+    }
+    const hit = await read("٤٥٦٧١٢٣٠٥٢", { labelType: "phone" });
+    assert.equal(hit?.digits, "0521234567");
+    assert.deepEqual(hit.bbox, box);
+    // Without the phone label the digits stay one ungrouped token.
+    assert.equal((await read("٤٥٦٧١٢٣٠٥٢", {}))?.digits, "4567123052");
+    // An invalid prefix is grouped as one token and rejected by the caller.
+    assert.notEqual((await read("٤٥٦٧١٢٣٠٤٢", { labelType: "phone" }))?.digits, "0421234567");
+  });
+
+  await t.test("a fully read Arabic mobile still needs the label, the 05 prefix and two clear gaps", async () => {
+    const mobile = "٤٥٦٧١٢٣٠٥٢";
+    const gaps = [3, 2, 4, 12, 4, 4, 11, 5, 5];
+    await check(phone, mobile, ["phone"], true, gaps);
+    await check(phone, mobile, ["phone"], true, [4,5,4,19,4,5,21,4,4]);
+    for (const spacing of [
+      Array(9).fill(4), [3,2,12,4,4,4,11,5,5], [3,2,4,12,4,4,5,5,5], [3,2,4,8,4,4,8,7,5],
+    ]) await check(phone, mobile, [], true, spacing);
+    for (const label of ["", "Order", "رقم الطلب"]) await check(label, mobile, [], true, gaps);
+    for (const value of ["٤٥٦٧١٢٣٠٤٢", "٤٥٦٧١٢٣١٥٢", "4567123052", "4٥٦٧١٢٣٠٥٢", mobile.slice(1), mobile + "٢"]) {
+      await check(phone, value, [], true, gaps);
+    }
+  });
   assert.equal(workers, 2);
 });
