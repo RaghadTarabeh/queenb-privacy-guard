@@ -17,10 +17,12 @@ const BLUR_PASSES = 3;
 const VALID_LEVELS = Object.values(BLUR_LEVELS);
 
 function clampRect(rect, width, height) {
-  const x = Math.max(0, Math.min(width, Math.round(rect?.x ?? 0)));
-  const y = Math.max(0, Math.min(height, Math.round(rect?.y ?? 0)));
-  const right = Math.max(x, Math.min(width, Math.round(x + (rect?.width ?? 0))));
-  const bottom = Math.max(y, Math.min(height, Math.round(y + (rect?.height ?? 0))));
+  const rawX = Math.round(rect?.x ?? 0);
+  const rawY = Math.round(rect?.y ?? 0);
+  const x = Math.max(0, Math.min(width, rawX));
+  const y = Math.max(0, Math.min(height, rawY));
+  const right = Math.max(x, Math.min(width, Math.round(rawX + (rect?.width ?? 0))));
+  const bottom = Math.max(y, Math.min(height, Math.round(rawY + (rect?.height ?? 0))));
   return { x, y, width: right - x, height: bottom - y };
 }
 
@@ -54,55 +56,88 @@ function averageRegion(data, width, height, rect) {
   return { r: red / count, g: green / count, b: blue / count };
 }
 
-function copyWithBoxBlur(data, width, height, rect, size) {
-  const output = new Uint8ClampedArray(data);
-  const left = rect.x;
-  const right = rect.x + rect.width;
-  const top = rect.y;
-  const bottom = rect.y + rect.height;
+function copyWithSeparableBoxBlur(data, width, height, rect, size) {
   const radius = Math.floor(size / 2);
-  const stride = width + 1;
-  const prefix = new Uint32Array(stride * (height + 1) * 3);
+  const workLeft = Math.max(0, rect.x);
+  const workTop = Math.max(0, rect.y);
+  const workRight = Math.min(width, rect.x + rect.width);
+  const workBottom = Math.min(height, rect.y + rect.height);
+  const workWidth = workRight - workLeft;
+  const workHeight = workBottom - workTop;
+  if (!workWidth || !workHeight) return new Uint8ClampedArray(data);
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const sourceIndex = (y * width + x) * 4;
-      const prefixIndex = ((y + 1) * stride + x + 1) * 3;
-      const leftIndex = (prefixIndex - 3);
-      const topIndex = (prefixIndex - stride * 3);
-      const diagonalIndex = (topIndex - 3);
-
-      prefix[prefixIndex] = prefix[leftIndex] + prefix[topIndex] - prefix[diagonalIndex] + data[sourceIndex];
-      prefix[prefixIndex + 1] = prefix[leftIndex + 1] + prefix[topIndex + 1] - prefix[diagonalIndex + 1] + data[sourceIndex + 1];
-      prefix[prefixIndex + 2] = prefix[leftIndex + 2] + prefix[topIndex + 2] - prefix[diagonalIndex + 2] + data[sourceIndex + 2];
-    }
+  let work = new Uint8ClampedArray(workWidth * workHeight * 4);
+  for (let y = 0; y < workHeight; y++) {
+    const sourceRow = (workTop + y) * width + workLeft;
+    work.set(data.subarray(sourceRow * 4, (sourceRow + workWidth) * 4), y * workWidth * 4);
   }
 
-  function getPrefix(x, y, channel) {
-    if (x < 0 || y < 0) return 0;
-    return prefix[((y + 1) * stride + x + 1) * 3 + channel];
-  }
-
-  for (let y = top; y < bottom; y++) {
-    for (let x = left; x < right; x++) {
-      const kernelLeft = Math.max(0, x - radius);
-      const kernelRight = Math.min(width - 1, x + radius);
-      const kernelTop = Math.max(0, y - radius);
-      const kernelBottom = Math.min(height - 1, y + radius);
-      const count = (kernelRight - kernelLeft + 1) * (kernelBottom - kernelTop + 1);
-      const index = (y * width + x) * 4;
-
+  for (let pass = 0; pass < BLUR_PASSES; pass++) {
+    const horizontal = new Uint8ClampedArray(work.length);
+    for (let y = 0; y < workHeight; y++) {
       for (let channel = 0; channel < 3; channel++) {
-        const sum =
-          getPrefix(kernelRight, kernelBottom, channel) -
-          getPrefix(kernelLeft - 1, kernelBottom, channel) -
-          getPrefix(kernelRight, kernelTop - 1, channel) +
-          getPrefix(kernelLeft - 1, kernelTop - 1, channel);
-        output[index + channel] = sum / count;
+        let sum = 0;
+        let left = 0;
+        let right = -1;
+        for (let x = 0; x < workWidth; x++) {
+          const nextLeft = Math.max(0, x - radius);
+          const nextRight = Math.min(workWidth - 1, x + radius);
+          while (right < nextRight) {
+            right++;
+            sum += work[(y * workWidth + right) * 4 + channel];
+          }
+          while (left < nextLeft) {
+            sum -= work[(y * workWidth + left) * 4 + channel];
+            left++;
+          }
+          horizontal[(y * workWidth + x) * 4 + channel] = sum / (right - left + 1);
+        }
+      }
+      for (let x = 0; x < workWidth; x++) {
+        horizontal[(y * workWidth + x) * 4 + 3] = work[(y * workWidth + x) * 4 + 3];
       }
     }
+
+    const vertical = new Uint8ClampedArray(work.length);
+    for (let x = 0; x < workWidth; x++) {
+      for (let channel = 0; channel < 3; channel++) {
+        let sum = 0;
+        let left = 0;
+        let right = -1;
+        for (let y = 0; y < workHeight; y++) {
+          const nextLeft = Math.max(0, y - radius);
+          const nextRight = Math.min(workHeight - 1, y + radius);
+          while (right < nextRight) {
+            right++;
+            sum += horizontal[(right * workWidth + x) * 4 + channel];
+          }
+          while (left < nextLeft) {
+            sum -= horizontal[(left * workWidth + x) * 4 + channel];
+            left++;
+          }
+          vertical[(y * workWidth + x) * 4 + channel] = sum / (right - left + 1);
+        }
+      }
+      for (let y = 0; y < workHeight; y++) {
+        vertical[(y * workWidth + x) * 4 + 3] = horizontal[(y * workWidth + x) * 4 + 3];
+      }
+    }
+    work = vertical;
   }
 
+  const output = new Uint8ClampedArray(data);
+  for (let y = rect.y; y < rect.y + rect.height; y++) {
+    if (y < 0 || y >= height) continue;
+    for (let x = rect.x; x < rect.x + rect.width; x++) {
+      if (x < 0 || x >= width) continue;
+      const workIndex = ((y - workTop) * workWidth + x - workLeft) * 4;
+      const outputIndex = (y * width + x) * 4;
+      output[outputIndex] = work[workIndex];
+      output[outputIndex + 1] = work[workIndex + 1];
+      output[outputIndex + 2] = work[workIndex + 2];
+      output[outputIndex + 3] = work[workIndex + 3];
+    }
+  }
   return output;
 }
 
@@ -133,20 +168,40 @@ export function blurRegion(data, width, height, rect, level) {
   const size = level === BLUR_LEVELS.STRONG
     ? oddKernel(Math.min(region.width, region.height) / 4)
     : BLUR_SIZES[BLUR_LEVELS.LIGHT];
-  let output = new Uint8ClampedArray(data);
+  const margin = Math.ceil(size / 2) * BLUR_PASSES;
+  const workRect = {
+    x: region.x - margin,
+    y: region.y - margin,
+    width: region.width + margin * 2,
+    height: region.height + margin * 2,
+  };
+  const clampedWorkRect = clampRect(workRect, width, height);
+  const workData = copyWithSeparableBoxBlur(data, width, height, clampedWorkRect, size);
+  const output = new Uint8ClampedArray(data);
 
-  for (let pass = 0; pass < BLUR_PASSES; pass++) {
-    output = copyWithBoxBlur(output, width, height, region, size);
+  for (let y = region.y; y < region.y + region.height; y++) {
+    for (let x = region.x; x < region.x + region.width; x++) {
+      const index = (y * width + x) * 4;
+      output[index] = workData[index];
+      output[index + 1] = workData[index + 1];
+      output[index + 2] = workData[index + 2];
+    }
   }
-
   return output;
 }
 
-export function drawWithBlur(canvas, image, areas) {
-  const ctx = canvas.getContext("2d");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  ctx.drawImage(image, 0, 0);
+export function drawWithBlur(canvas, image, areas, fullResolution = false) {
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (fullResolution) {
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+  } else {
+    const rect = canvas.getBoundingClientRect();
+    const displayWidth = Math.max(1, Math.round(rect.width));
+    canvas.width = displayWidth;
+    canvas.height = Math.max(1, Math.round(displayWidth * image.naturalHeight / image.naturalWidth));
+  }
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
 
   if (!areas.length) return;
 
@@ -175,7 +230,9 @@ function toPixelArea(area, canvas) {
   };
 }
 
-export function downloadCanvas(canvas, fileName = "queenb-safe-photo.jpg") {
+export function downloadCanvas(image, areas, fileName = "queenb-safe-photo.jpg") {
+  const canvas = document.createElement("canvas");
+  drawWithBlur(canvas, image, areas, true);
   canvas.toBlob(
     (blob) => {
       const a = document.createElement("a");

@@ -33,6 +33,69 @@ function luminanceSpread(data, width, rect) {
 }
 
 describe("blurRegion", () => {
+  it.each([
+    ["light", 64],
+    ["strong", 128],
+    ["strong", 200],
+  ])("preserves a uniform %s region at intensity %i", (level, intensity) => {
+    const width = 40;
+    const height = 30;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let index = 0; index < data.length; index += 4) {
+      data[index] = intensity;
+      data[index + 1] = intensity;
+      data[index + 2] = intensity;
+      data[index + 3] = 255;
+    }
+    const rect = { x: 5, y: 5, width: 30, height: 20 };
+    const result = blurRegion(data, width, height, rect, level);
+
+    for (let y = rect.y; y < rect.y + rect.height; y++) {
+      for (let x = rect.x; x < rect.x + rect.width; x++) {
+        const index = (y * width + x) * 4;
+        expect(result[index]).toBe(intensity);
+        expect(result[index + 1]).toBe(intensity);
+        expect(result[index + 2]).toBe(intensity);
+        expect(result[index + 3]).toBe(255);
+      }
+    }
+  });
+
+  it("preserves channel averages in a patterned light region", () => {
+    const width = 24;
+    const height = 20;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const index = (y * width + x) * 4;
+        data[index] = x % 2 === 0 ? 220 : 20;
+        data[index + 1] = y % 2 === 0 ? 180 : 60;
+        data[index + 2] = (x + y) % 2 === 0 ? 200 : 40;
+        data[index + 3] = 255;
+      }
+    }
+    const rect = { x: 4, y: 3, width: 16, height: 14 };
+    const result = blurRegion(data, width, height, rect, "light");
+    let before = [0, 0, 0];
+    let after = [0, 0, 0];
+    let count = 0;
+    for (let y = rect.y; y < rect.y + rect.height; y++) {
+      for (let x = rect.x; x < rect.x + rect.width; x++) {
+        const index = (y * width + x) * 4;
+        before[0] += data[index];
+        before[1] += data[index + 1];
+        before[2] += data[index + 2];
+        after[0] += result[index];
+        after[1] += result[index + 1];
+        after[2] += result[index + 2];
+        count++;
+      }
+    }
+    for (let channel = 0; channel < 3; channel++) {
+      expect(after[channel] / count).toBeCloseTo(before[channel] / count, 0);
+    }
+  });
+
   it("changes only pixels inside the region", () => {
     const width = 20;
     const height = 12;

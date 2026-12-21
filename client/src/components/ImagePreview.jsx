@@ -63,6 +63,14 @@ export default function ImagePreview({
   useEffect(redraw, [areas, imageUrl]);
 
   useEffect(() => {
+    const wrap = canvasWrapRef.current;
+    if (!wrap) return;
+    const observer = new ResizeObserver(redraw);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [areas, imageUrl]);
+
+  useEffect(() => {
     if (openAreaId || !pendingFocusRef.current) return;
     pendingFocusRef.current.focus();
     pendingFocusRef.current = null;
@@ -226,7 +234,7 @@ export default function ImagePreview({
         >
           Clear all
         </button>
-        <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
+        <button type="button" className="primary" onClick={() => downloadCanvas(imgRef.current, areas)}>
           Download safe photo
         </button>
       </div>
