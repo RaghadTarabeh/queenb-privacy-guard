@@ -1,6 +1,7 @@
 // All calls to the server live here, so components never call fetch() directly.
 
 const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5000";
+const SETTINGS_TIMEOUT_MS = 5000;
 
 export class ScanError extends Error {}
 
@@ -62,18 +63,28 @@ function validReport(report) {
 }
 
 export async function getSettings() {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SETTINGS_TIMEOUT_MS);
   try {
     const res = await fetch(`${API_URL}/api/settings`, {
       headers: { "X-Anonymous-Client-ID": getAnonymousClientId() },
+      signal: controller.signal,
     });
     if (!res.ok) throw new Error();
     return await res.json();
-  } catch {
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new ScanError("Loading settings timed out. Using the default settings.");
+    }
     throw new ScanError("Can't reach settings. Using the default settings.");
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
 export async function putSettings(settings) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SETTINGS_TIMEOUT_MS);
   try {
     const res = await fetch(`${API_URL}/api/settings`, {
       method: "PUT",
@@ -82,11 +93,14 @@ export async function putSettings(settings) {
         "X-Anonymous-Client-ID": getAnonymousClientId(),
       },
       body: JSON.stringify(settings),
+      signal: controller.signal,
     });
     if (!res.ok) throw new Error();
     return await res.json();
   } catch {
     throw new ScanError("Can't save settings.");
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

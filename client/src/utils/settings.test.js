@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getSettings, putSettings, ScanError } from "../api/scanApi.js";
 import { DEFAULT_SETTINGS, loadSettings, normalizeSettings, saveSettings } from "./settings.js";
 
 beforeEach(() => {
@@ -6,8 +7,22 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+function mockRequestUntilAborted() {
+  let requestSignal;
+  fetch.mockImplementation((_url, { signal }) => {
+    requestSignal = signal;
+    return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => {
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      }, { once: true });
+    });
+  });
+  return () => requestSignal;
+}
 
 describe("normalizeSettings", () => {
   it("uses defaults for missing, null, and array values", () => {
@@ -54,6 +69,7 @@ describe("loadSettings", () => {
       headers: {
         "X-Anonymous-Client-ID": expect.any(String),
       },
+      signal: expect.any(AbortSignal),
     });
   });
 
@@ -119,5 +135,45 @@ describe("saveSettings", () => {
 
     await expect(saveSettings({ defaultLevel: "strong", skipTypes: [] }))
       .rejects.toThrow("Can't save settings.");
+  });
+});
+
+describe("settings request timeouts", () => {
+  it("aborts a settings read and reports a timeout ScanError", async () => {
+    vi.useFakeTimers();
+    const getRequestSignal = mockRequestUntilAborted();
+
+    const result = getSettings().catch((caught) => caught);
+    await vi.advanceTimersByTimeAsync(5000);
+    const error = await result;
+
+    expect(getRequestSignal().aborted).toBe(true);
+    expect(error).toBeInstanceOf(ScanError);
+    expect(error.message).toBe("Loading settings timed out. Using the default settings.");
+  });
+
+  it("uses defaults when a settings read times out", async () => {
+    vi.useFakeTimers();
+    const getRequestSignal = mockRequestUntilAborted();
+
+    const pending = loadSettings();
+    await vi.advanceTimersByTimeAsync(5000);
+
+    await expect(pending).resolves.toEqual(DEFAULT_SETTINGS);
+    expect(getRequestSignal().aborted).toBe(true);
+  });
+
+  it("aborts a settings save and reports the failed save", async () => {
+    vi.useFakeTimers();
+    const getRequestSignal = mockRequestUntilAborted();
+
+    const result = putSettings({ defaultLevel: "strong", skipTypes: [] })
+      .catch((caught) => caught);
+    await vi.advanceTimersByTimeAsync(5000);
+    const error = await result;
+
+    expect(getRequestSignal().aborted).toBe(true);
+    expect(error).toBeInstanceOf(ScanError);
+    expect(error.message).toBe("Can't save settings.");
   });
 });
