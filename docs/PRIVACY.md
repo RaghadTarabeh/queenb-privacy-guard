@@ -27,10 +27,12 @@ Memory is released by the JavaScript runtime. The app does not keep references t
 
 ## Online AI check
 
-- It runs only when `VISION_ENABLED=true`, an `OPENAI_API_KEY` is set and the request contains exactly one `allowExternalAI=true` field. Consent is not reused for the next photo, and the checkbox resets after each photo.
+- It runs only when `AI_PROVIDER=tesseract`, `VISION_ENABLED=true`, an `OPENAI_API_KEY` is set and the request contains exactly one `allowExternalAI=true` field. Consent is not reused for the next photo, and the checkbox resets after each photo.
 - The server sends an oriented, resized JPEG re-encoded without the original EXIF metadata. Visible information in the pixels, including readable codes, is still sent. Decoded barcode contents are not sent separately.
 - The request uses `store: false`. This does not mean the provider keeps nothing. See the provider's own data policy.
 - If a requested check is unavailable or fails, the report marks it incomplete. An otherwise empty report gets a low-severity warning so the summary cannot indicate a safe scan. Provider errors are not returned by the app.
+- With `VISION_DIAGNOSTICS=true`, a failure prints one fixed diagnostic code on the server console, such as `vision_auth`. It is off by default, so the console does not show when someone used the online check. The provider's message, the key, the request and the photo are never logged. See [service diagnostics](API.md#service-diagnostics).
+- This check is separate from the Privacy Advisor. The Advisor never receives the photo and does not use this consent.
 
 ## Privacy Advisor
 
@@ -87,6 +89,7 @@ See [ADVISOR.md](ADVISOR.md) for architecture, configuration and implementation 
 ## Storage and history
 
 - Without `MONGO_URI` the server runs without a database and stores nothing.
+- If the database cannot be reached, scans continue without storage. The console prints only a fixed code, such as `db_timeout`, never the URI, host, IP address or credentials.
 
 - With a database, each scan stores only `riskLevel` and the list of finding categories, plus generated ID and timestamps. No photos, boxes, recognized text, coordinates, device names, decoded codes or raw image-analysis provider replies are stored in scan summaries.
 - The separate advisor cache stores reusable recommendation content as described in the Privacy Advisor section above.
@@ -120,4 +123,4 @@ Blur hides information from a casual viewer. It is not a guaranteed redaction:
 
 - Detection is not complete. A clean report does not prove that a photo contains no personal information.
 - The local people models are not in Git. Without them, people checks report `missing` and the scan is shown as incomplete.
-- Development logs contain only the HTTP status of failed requests and fixed messages. Library warnings, such as OCR resolution warnings, can appear in the console without image content.
+- Development logs contain only the HTTP status of failed requests, fixed messages and fixed diagnostic codes. Library warnings, such as OCR resolution warnings, can appear in the console without image content.

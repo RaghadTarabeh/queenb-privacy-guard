@@ -42,8 +42,8 @@ export async function setup({ realLocal = false, port = 0, detectors = {}, provi
   }) });
   const app = express();
   app.use(express.json());
-  const { isVisionEnabled } = await import("../../src/services/visionService.js");
-  app.get("/api/health", (_, res) => res.json({ status: "ok", visionAvailable: isVisionEnabled() }));
+  const { visionReady } = await import("../../src/services/readiness.js");
+  app.get("/api/health", (_, res) => res.json({ status: "ok", visionAvailable: visionReady() }));
   app.use("/api/scans", (await import("../../src/routes/scanRoutes.js")).default);
   const { errorHandler, notFound } = await import("../../src/middleware/errorHandler.js");
   // Same order as index.js.

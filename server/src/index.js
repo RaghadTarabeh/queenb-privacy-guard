@@ -5,7 +5,7 @@ import cors from "cors";
 import { connectDB } from "./config/db.js";
 import scanRoutes from "./routes/scanRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
-import { isVisionEnabled } from "./services/visionService.js";
+import { visionReady } from "./services/readiness.js";
 import advisorRoutes from "./routes/advisorRoutes.js";
 
 const app = express();
@@ -21,8 +21,9 @@ app.use(express.json());
 
 // Health check: open http://localhost:5000/api/health to see that the server is alive.
 // visionAvailable tells the app whether to offer the online AI check (true/false only, no secrets).
+// It reflects configuration only and makes no external request.
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", visionAvailable: isVisionEnabled() });
+  res.json({ status: "ok", visionAvailable: visionReady() });
 });
 
 app.use("/api/scans", scanRoutes);

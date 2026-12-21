@@ -13,7 +13,38 @@ The development server defaults to `http://localhost:5000`. Responses below are 
 }
 ```
 
-`visionAvailable` is true when the server enables Vision and has a nonblank provider key. This flag does not test provider connectivity, model access, billing, the selected AI provider or the database. It does not grant consent.
+`visionAvailable` is configuration readiness. It is true only when `AI_PROVIDER=tesseract`, `VISION_ENABLED=true` and `OPENAI_API_KEY` is not blank. A blank `OPENAI_MODEL` uses the default model. With `AI_PROVIDER=mock` it is false, because demo scans never send a Vision request. The health check makes no external request, so `true` does not prove provider connectivity, a valid key, model access or billing. It says nothing about the database or the Privacy Advisor, and it does not grant consent.
+
+### Service diagnostics
+
+The server console prints one fixed code when a service is unavailable. Database codes print once at startup. Vision codes print only when `VISION_DIAGNOSTICS=true`, because a line per scan would show when someone used the online check; leave it off outside troubleshooting. Codes never include the provider or driver message, keys, URIs, hosts, IP addresses, file names, images or recognized text. They are not returned in API responses. A code names what failed, not why: for example, `db_timeout` can come from a blocked port, an IP access list or a slow network.
+
+| Console line | Code | Meaning |
+|---|---|---|
+| `Vision check failed: <code>` | `vision_auth` | The provider rejected the key (401). |
+| | `vision_permission` | The key cannot use this resource (403). |
+| | `vision_model_unavailable` | The model was not found or is not available to this key (404). |
+| | `vision_rate_limited` | Too many requests (429). |
+| | `vision_quota` | The account has no remaining quota (429 `insufficient_quota`). |
+| | `vision_network` | The provider could not be reached. |
+| | `vision_timeout` | The provider did not answer within 30 seconds. |
+| | `vision_preprocessing` | The photo could not be prepared. Nothing was sent. |
+| | `vision_incomplete_response` | The answer was not completed or had no text. |
+| | `vision_invalid_json` | The answer was not valid JSON. |
+| | `vision_invalid_output` | The JSON did not match the expected shape, or some items were invalid. |
+| | `vision_unknown` | Any other failure. |
+| `Database unavailable (<code>)...` | `db_invalid_uri` | `MONGO_URI` could not be parsed. |
+| | `db_dns` | The database host name could not be resolved. |
+| | `db_auth` | The database rejected the user name or password. |
+| | `db_tls` | The secure connection failed. |
+| | `db_timeout` | Every database server stopped answering. |
+| | `db_server_selection` | No database server could be selected, without a more specific reason. |
+| | `db_unknown` | Any other failure. |
+| `MONGO_URI is empty... [db_not_configured]` | `db_not_configured` | No database is configured. |
+
+A Vision failure marks only `metadata.coverage.vision` as `failed`. Local OCR, barcode, people and metadata findings are still returned. There is no automatic retry. Without a database the server still scans, stores nothing and the Advisor uses static advice.
+
+**Troubleshooting:** `vision_auth`, `vision_permission` or `vision_model_unavailable`: check the key and `OPENAI_MODEL` in `.env`. `vision_quota`: check billing. `db_dns`, `db_timeout` or `db_server_selection`: try another network, then check the cluster's network access settings in Atlas. `db_auth`: check the database user in Atlas.
 
 ## `POST /api/scans`
 
