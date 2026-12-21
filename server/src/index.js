@@ -1,3 +1,4 @@
+
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
@@ -5,6 +6,7 @@ import { connectDB } from "./config/db.js";
 import scanRoutes from "./routes/scanRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { isVisionEnabled } from "./services/visionService.js";
+import advisorRoutes from "./routes/advisorRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -14,6 +16,7 @@ app.use(
     origin: [process.env.CLIENT_URL || "http://localhost:5173", /^chrome-extension:\/\//],
   })
 );
+
 app.use(express.json());
 
 // Health check: open http://localhost:5000/api/health to see that the server is alive.
@@ -23,6 +26,7 @@ app.get("/api/health", (req, res) => {
 });
 
 app.use("/api/scans", scanRoutes);
+app.use("/api/advisor", advisorRoutes);
 
 // Unknown API paths answer in the same JSON shape as every other error.
 app.use("/api", notFound);
@@ -31,6 +35,7 @@ app.use("/api", notFound);
 app.use(errorHandler);
 
 await connectDB();
+
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 }).on("error", error => {
