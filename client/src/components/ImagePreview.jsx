@@ -49,8 +49,10 @@ export default function ImagePreview({
   const manualIdRef = useRef(0);
 
   const [dragStart, setDragStart] = useState(null);
+  const [dragEnd, setDragEnd] = useState(null);
   const [openAreaId, setOpenAreaId] = useState(null);
   const openArea = areas.find((area) => area.id === openAreaId);
+  const dragBox = dragStart && dragEnd ? getDragBox(dragStart, dragEnd) : null;
 
   function redraw() {
     const img = imgRef.current;
@@ -61,23 +63,71 @@ export default function ImagePreview({
   useEffect(redraw, [areas, imageUrl]);
 
   useEffect(() => {
+    const wrap = canvasWrapRef.current;
+    if (!wrap) return;
+    const observer = new ResizeObserver(redraw);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [areas, imageUrl]);
+
+  useEffect(() => {
     if (openAreaId || !pendingFocusRef.current) return;
     pendingFocusRef.current.focus();
     pendingFocusRef.current = null;
   }, [openAreaId]);
 
-  function handleMouseUp(event) {
+  useEffect(() => {
     if (!dragStart) return;
-    const box = getDragBox(dragStart, getRelativePoint(canvasRef.current, event));
-    setDragStart(null);
 
-    if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
+    function handleMouseMove(event) {
+      setDragEnd(getRelativePoint(canvasRef.current, event));
+    }
 
-    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
-    activeTriggerRef.current = null;
-    onAreasChange([...areas, newArea]);
-    setOpenAreaId(newArea.id);
-  }
+    function cancelDrag() {
+      setDragStart(null);
+      setDragEnd(null);
+    }
+
+    function handleMouseUp(event) {
+      const canvas = canvasRef.current;
+      const rect = canvas.getBoundingClientRect();
+      const isInside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom;
+
+      if (!isInside) {
+        cancelDrag();
+        return;
+      }
+
+      const box = getDragBox(dragStart, getRelativePoint(canvas, event));
+      cancelDrag();
+
+      if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
+
+      const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
+      activeTriggerRef.current = null;
+      onAreasChange([...areas, newArea]);
+      setOpenAreaId(newArea.id);
+    }
+
+    function handleKeyDown(event) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      cancelDrag();
+    }
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [dragStart, areas, onAreasChange, defaultLevel]);
 
   function closePopover(restoreFocus = false) {
     if (restoreFocus && activeTriggerRef.current) {
@@ -110,9 +160,25 @@ export default function ImagePreview({
       <div ref={canvasWrapRef} className="canvas-wrap">
         <canvas
           ref={canvasRef}
-          onMouseDown={(event) => setDragStart(getRelativePoint(canvasRef.current, event))}
-          onMouseUp={handleMouseUp}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            const start = getRelativePoint(canvasRef.current, event);
+            setDragStart(start);
+            setDragEnd(start);
+          }}
         />
+
+        {dragStart && dragEnd && (
+          <div
+            className="drag-selection"
+            style={{
+              left: `${dragBox.x * 100}%`,
+              top: `${dragBox.y * 100}%`,
+              width: `${dragBox.width * 100}%`,
+              height: `${dragBox.height * 100}%`,
+            }}
+          />
+        )}
 
         {areas.map((area) => (
           <button
@@ -168,7 +234,7 @@ export default function ImagePreview({
         >
           Clear all
         </button>
-        <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
+        <button type="button" className="primary" onClick={() => downloadCanvas(imgRef.current, areas)}>
           Download safe photo
         </button>
       </div>
