@@ -148,9 +148,10 @@ export default function ImagePreview({
 
   function removeArea() {
     if (!openArea) return;
-    onAreasChange(areas.filter((area) => area.id !== openArea.id));
-    activeTriggerRef.current = null;
-    setOpenAreaId(null);
+    onAreasChange(areas.map((area) => (
+      area.id === openArea.id ? { ...area, blurred: false } : area
+    )));
+    closePopover(true);
   }
 
   return (
