@@ -43,6 +43,20 @@ describe("loadSettings", () => {
     await expect(loadSettings()).resolves.toEqual(DEFAULT_SETTINGS);
   });
 
+  it("sends the anonymous client id header", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => DEFAULT_SETTINGS),
+    });
+
+    await loadSettings();
+    expect(fetch.mock.calls[0][1]).toEqual({
+      headers: {
+        "X-Anonymous-Client-ID": expect.any(String),
+      },
+    });
+  });
+
   it("returns defaults for an invalid JSON response", async () => {
     fetch.mockResolvedValue({
       ok: true,
@@ -87,7 +101,10 @@ describe("saveSettings", () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(fetch.mock.calls[0][1]).toMatchObject({
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Anonymous-Client-ID": expect.any(String),
+      },
     });
   });
 

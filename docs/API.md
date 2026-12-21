@@ -18,6 +18,10 @@ The development server defaults to `http://localhost:5000`. Responses below are 
 ## `GET /api/settings`
 Returns the caller's privacy preferences.
 
+Include `X-Anonymous-Client-ID` in the request. The value is a random
+anonymous identifier created by the client and stored in browser storage.
+Missing or malformed identifiers return `400`.
+
 **Response 200**
 ```json
 {
@@ -28,6 +32,8 @@ Returns the caller's privacy preferences.
 
 ## `PUT /api/settings`
 Saves the caller's privacy preferences.
+
+Include `X-Anonymous-Client-ID` in the request headers.
 
 **Request**
 ```json
@@ -56,6 +62,23 @@ Saves the caller's privacy preferences.
 - Invalid preferences return `400` with the existing error shape.
 
 Only preferences are stored. Images, finding boxes, recognized text, metadata values, and other scan contents are never stored by these endpoints.
+
+When no saved preferences exist, `GET` returns:
+
+```json
+{
+  "defaultLevel": "solid",
+  "skipTypes": []
+}
+```
+
+**Settings errors**
+
+| status | exact `error` | Condition |
+|---|---|---|
+| 400 | `Missing or malformed X-Anonymous-Client-ID` | The header is missing, empty, too long, or contains unsupported characters. |
+| 400 | `Invalid settings` | The PUT body has an invalid level or skip types. |
+| 503 | `Settings storage unavailable` | MongoDB is unavailable or a settings database operation fails. |
 
 ---
 

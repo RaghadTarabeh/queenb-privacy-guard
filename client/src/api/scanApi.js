@@ -4,6 +4,26 @@ const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5000";
 
 export class ScanError extends Error {}
 
+const ANONYMOUS_CLIENT_ID_KEY = "anonymous-client-id";
+
+function getAnonymousClientId() {
+  try {
+    const stored = globalThis.localStorage?.getItem(ANONYMOUS_CLIENT_ID_KEY);
+    if (stored) return stored;
+  } catch {}
+
+  let id;
+  try {
+    id = globalThis.crypto?.randomUUID?.();
+  } catch {}
+  if (!id) id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  try {
+    globalThis.localStorage?.setItem(ANONYMOUS_CLIENT_ID_KEY, id);
+  } catch {}
+  return id;
+}
+
 function validReport(report) {
   const levels = ["safe", "low", "medium", "high"];
   if (!report || Object.hasOwn(report, "error") || !Array.isArray(report.findings) ||
@@ -28,7 +48,9 @@ function validReport(report) {
 
 export async function getSettings() {
   try {
-    const res = await fetch(`${API_URL}/api/settings`);
+    const res = await fetch(`${API_URL}/api/settings`, {
+      headers: { "X-Anonymous-Client-ID": getAnonymousClientId() },
+    });
     if (!res.ok) throw new Error();
     return await res.json();
   } catch {
@@ -40,7 +62,10 @@ export async function putSettings(settings) {
   try {
     const res = await fetch(`${API_URL}/api/settings`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Anonymous-Client-ID": getAnonymousClientId(),
+      },
       body: JSON.stringify(settings),
     });
     if (!res.ok) throw new Error();
