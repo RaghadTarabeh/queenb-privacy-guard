@@ -1,6 +1,6 @@
 # Privacy and data protection
 
-This page describes how a photo moves through QueenB Privacy Guard and what the app keeps. It reflects the code on `raghad/text-detection`. Field details are in [API.md](API.md).
+This page describes how a photo moves through Privacy Guard and what the app keeps. It reflects the code on `raghad/text-detection`. Field details are in [API.md](API.md).
 
 ## Photo lifecycle
 

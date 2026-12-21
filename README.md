@@ -1,4 +1,4 @@
-# 👑 QueenB Privacy Guard
+# 🛡️ Privacy Guard
 
 An AI tool that checks photos **before they are posted** and warns about personal information:
 home address, license plates, phone numbers, IDs, school names, screens, and the hidden location (GPS) inside the file.
