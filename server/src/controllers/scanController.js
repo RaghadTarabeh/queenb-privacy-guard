@@ -8,6 +8,13 @@ import { historySummary, saveSummary } from "../services/scanStorage.js";
 import { isObjectIdOrHexString } from "mongoose";
 import sharp from "sharp";
 
+// A tiny PNG can describe a huge canvas. 31 KB at 16000x16000 (256 MP) took
+// 7.5 s and about 220 MiB more memory per scan, against 3.4 s for a 50 MP
+// photo. Phone photos that fit in 10 MB stay below this limit.
+export const MAX_PIXELS = 120_000_000;
+// HEVC brands of HEIC/HEIF files. The bundled image library cannot decode them.
+const HEVC_BRANDS = new Set(["heic", "heix", "heim", "heis", "hevc", "hevx", "hevm", "hevs"]);
+
 // Keep detector internals and EXIF values out of the response, including
 // extra properties attached to a box. Labels and tips come from risk rules.
 function publicFinding({ type, source, severity, label, tip, box, confidence, demo, text }) {
@@ -29,6 +36,10 @@ export async function createScan(req, res, next) {
     }
 
     const buffer = req.file.buffer;
+    // Read only the header. Damaged files continue to the decode check below.
+    if (await pixelCount(buffer) > MAX_PIXELS) {
+      return res.status(400).json({ error: "The image is too large to check." });
+    }
 
     // 1. Hidden data inside the file (GPS, device, date)
     const file = await readMetadata(buffer);
@@ -76,7 +87,8 @@ export async function createScan(req, res, next) {
         // whether the upload itself decodes. A valid image keeps the server error.
         (!err?.status && req.file && await undecodable(req.file.buffer))) {
       if (res.destroyed) return;
-      return res.status(400).json({ error: "The image could not be decoded." });
+      const error = isHevc(req.file.buffer) ? "HEIC photos are not supported." : "The image could not be decoded.";
+      return res.status(400).json({ error });
     }
     next(err);
   }
@@ -104,4 +116,23 @@ export async function getScanHistory(req, res) {
   } catch {
     res.json([]);
   }
+}
+
+async function pixelCount(buffer) {
+  try {
+    const { width, height } = await sharp(buffer, { limitInputPixels: false }).metadata();
+    return width * height || 0;
+  } catch {
+    return 0;
+  }
+}
+
+// ISO base media header: size, "ftyp", major brand, version, compatible brands.
+function isHevc(buffer) {
+  if (buffer.length < 16 || buffer.toString("latin1", 4, 8) !== "ftyp") return false;
+  const end = Math.min(buffer.readUInt32BE(0), buffer.length);
+  for (let i = 8; i + 4 <= end; i += i === 8 ? 8 : 4) {
+    if (HEVC_BRANDS.has(buffer.toString("latin1", i, i + 4))) return true;
+  }
+  return false;
 }

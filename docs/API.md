@@ -151,12 +151,19 @@ The scan controller and error middleware return JSON with a single `error` strin
 | 400 | `No image was sent. Use the field name 'image'.` | The controller received no file. |
 | 400 | `Only image files are allowed` | The declared file MIME type did not start with `image/`. |
 | 400 | `The image could not be decoded.` | The upload cannot be decoded in either mode, including unsupported content, corrupt headers, empty files and truncated images. After an unrecognized detector error, the server decodes the upload once in memory to decide between 400 and 500. |
+| 400 | `The image is too large to check.` | The image header describes more than 120,000,000 pixels (for example 12000x10001). Checked from the header before any detector runs, so a small file with a huge canvas is refused at once. |
+| 400 | `HEIC photos are not supported.` | The upload cannot be decoded and its `ftyp` box names an HEVC brand (`heic`, `heix`, `heim`, `heis`, `hevc`, `hevx`, `hevm`, `hevs`). The bundled image library has no HEVC decoder. |
 | 400 | `Invalid request` | Unexpected file field, multiple files, missing multipart boundary, malformed multipart header, premature end of form or malformed JSON. |
+| 404 | `Not found` | Unknown path under `/api`, for example `GET /api/scans/123`. |
 | 413 | `File too large` | File exceeds 10 MiB or the request parser returns 413. |
 | 415 | `Something went wrong on the server` | For example, an unsupported JSON charset rejected by Express before the scan route. |
 | 500 | `Something went wrong on the server` | Unclassified errors when the upload itself decodes, including a failed OCR or barcode worker or an unknown `AI_PROVIDER` value. |
 | 503 | `Scanner busy. Please retry.` | Scan capacity or a local worker queue is full. Retry later. |
 | 504 | `Detector timed out` | A local detector worker deadline reached the error handler. |
+
+HEIC and AVIF files whose box chain is broken (a box of size 0, smaller than its header, or past the end of the file) skip the EXIF read and report no metadata. exifr 7.1.3 can loop forever on such files and freeze the server.
+
+The browser client stops waiting after 90 seconds (`SCAN_TIMEOUT_MS`) and shows a timeout message. The server's own detector deadline is 60 seconds, so its 504 normally arrives first.
 
 Other middleware statuses without a specific message use `Something went wrong on the server`. Do not infer a 503 or 504 from a people or Vision status alone. Those checks can return incomplete coverage in a 200 report.
 

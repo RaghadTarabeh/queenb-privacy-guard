@@ -3,7 +3,7 @@ import express from "express";
 import cors from "cors";
 import { connectDB } from "./config/db.js";
 import scanRoutes from "./routes/scanRoutes.js";
-import { errorHandler } from "./middleware/errorHandler.js";
+import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { isVisionEnabled } from "./services/visionService.js";
 
 const app = express();
@@ -24,10 +24,19 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/scans", scanRoutes);
 
+// Unknown API paths answer in the same JSON shape as every other error.
+app.use("/api", notFound);
+
 // Must be last: catches every error from the routes above
 app.use(errorHandler);
 
 await connectDB();
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
+}).on("error", error => {
+  // Stop with one clear line instead of an unhandled-event stack trace.
+  console.error(error.code === "EADDRINUSE"
+    ? `Port ${PORT} is already in use. Stop the other server or set a different PORT.`
+    : `The server could not start (${error.code ?? "unknown error"}).`);
+  process.exit(1);
 });

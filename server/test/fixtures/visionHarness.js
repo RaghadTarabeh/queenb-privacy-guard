@@ -45,7 +45,10 @@ export async function setup({ realLocal = false, port = 0, detectors = {}, provi
   const { isVisionEnabled } = await import("../../src/services/visionService.js");
   app.get("/api/health", (_, res) => res.json({ status: "ok", visionAvailable: isVisionEnabled() }));
   app.use("/api/scans", (await import("../../src/routes/scanRoutes.js")).default);
-  app.use((await import("../../src/middleware/errorHandler.js")).errorHandler);
+  const { errorHandler, notFound } = await import("../../src/middleware/errorHandler.js");
+  // Same order as index.js.
+  app.use("/api", notFound);
+  app.use(errorHandler);
   const server = app.listen(port, "127.0.0.1");
   await once(server, "listening");
   const origin = "http://127.0.0.1:" + server.address().port;

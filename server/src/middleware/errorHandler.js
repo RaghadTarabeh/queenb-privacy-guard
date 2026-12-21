@@ -19,3 +19,8 @@ export function errorHandler(err, req, res, next) {
     error: invalidType ? err.message : messages[status] ?? "Something went wrong on the server",
   });
 }
+
+// Unknown API paths answer in the same JSON shape instead of an HTML page.
+export function notFound(req, res) {
+  res.status(404).json({ error: "Not found" });
+}
