@@ -219,7 +219,7 @@ export default function App() {
 
         <ImageUploader
           onSelect={handleSelect}
-          disabled={loading}
+          disabled={loading || !settings}
           visionAvailable={visionAvailable}
           allowExternalAI={allowExternalAI}
           onAllowExternalAIChange={setAllowExternalAI}
