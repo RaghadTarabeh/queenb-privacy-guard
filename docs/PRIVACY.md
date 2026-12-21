@@ -31,10 +31,65 @@ Memory is released by the JavaScript runtime. The app does not keep references t
 - The request uses `store: false`. This does not mean the provider keeps nothing. See the provider's own data policy.
 - If the check is disabled, unavailable or fails, the report marks the scan as incomplete. Provider errors are not logged or returned.
 
+## Privacy Advisor
+
+The Privacy Advisor provides reusable educational recommendations for detected privacy risks.
+
+### Data sent to the advisor
+
+- Generic finding categories, such as `phone`, `address` or `gps`.
+- The requested interface language.
+- No uploaded images, image pixels, bounding boxes or detected personal values are included in advisor API requests.
+
+### External advisor AI
+
+- Advisor AI is disabled by default.
+- It requires separate server configuration, a valid API key, a supported model and an available MongoDB database.
+- When enabled, generic finding categories and reusable recommendation content may be sent to OpenAI for advice generation, translation, validation and translation repair.
+- Finding categories are derived from scan results and may reveal the types of information detected.
+- Actual phone numbers, addresses, GPS coordinates, recognized text and uploaded images are not sent by the advisor.
+- Advisor AI requests use `store: false`. This does not guarantee zero provider retention.
+- The advisor operates independently of the optional external image analysis feature.
+- The per-photo consent setting for external image analysis does not control advisor AI.
+- The project's user-facing privacy disclosures must explain this separate processing before advisor AI is enabled.
+
+### Advisor recommendation storage
+
+MongoDB may store reusable AI-generated privacy recommendations, including:
+
+- Generic finding categories.
+- English, Hebrew and Arabic advice.
+- Translation verification statuses.
+- Verification dates and notes.
+- Recommendation source, version and timestamps.
+
+These records are shared recommendation content, not individual scan histories.
+
+The advisor cache does not intentionally store uploaded images or detected personal values.
+
+Only verified recommendations with valid content are eligible for retrieval from the cache.
+
+AI verification is automated and does not guarantee complete accuracy.
+
+### Advisor reliability
+
+- Cached recommendations reduce repeated external AI requests.
+- Request limits, timeouts and cooldowns reduce unnecessary AI usage.
+- Static recommendations are available for phone numbers, addresses and GPS locations.
+- Basic scan recommendations may be displayed when extended advice is unavailable.
+- Live external advisor AI integration testing is still pending.
+
+See [ADVISOR.md](ADVISOR.md) for architecture, configuration and implementation details.
+
+
+
 ## Storage and history
 
 - Without `MONGO_URI` the server runs without a database and stores nothing.
-- With a database, each scan stores only `riskLevel` and the list of finding categories, plus generated ID and timestamps. No photos, boxes, text, coordinates, device names, decoded codes or provider replies are stored.
+
+- With a database, each scan stores only `riskLevel` and the list of finding categories, plus generated ID and timestamps. No photos, boxes, recognized text, coordinates, device names, decoded codes or raw image-analysis provider replies are stored in scan summaries.
+- The separate advisor cache stores reusable recommendation content as described in the Privacy Advisor section above.
+
 - `GET /api/scans` returns `[]` until a trusted signed-in user exists. It never lists anonymous summaries.
 
 ## Downloaded photo
