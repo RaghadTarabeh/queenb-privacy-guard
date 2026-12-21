@@ -24,6 +24,42 @@ function mockRequestUntilAborted() {
   return () => requestSignal;
 }
 
+describe("anonymous client ID", () => {
+  it("reuses the ID when localStorage throws and never calls Math.random", async () => {
+    const storage = {
+      getItem: vi.fn(() => { throw new Error("localStorage unavailable"); }),
+      setItem: vi.fn(() => { throw new Error("localStorage unavailable"); }),
+    };
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("crypto", { randomUUID: vi.fn(() => "stable-client-id") });
+
+    const random = vi.spyOn(Math, "random").mockImplementation(() => {
+      throw new Error("Math.random must not be used");
+    });
+
+    try {
+      await vi.resetModules();
+      const api = await import("../api/scanApi.js");
+      fetch.mockResolvedValue({
+        ok: true,
+        json: vi.fn(async () => DEFAULT_SETTINGS),
+      });
+
+      await api.getSettings();
+      await api.putSettings(DEFAULT_SETTINGS);
+
+      const clientIds = fetch.mock.calls.map(([, options]) =>
+        options.headers["X-Anonymous-Client-ID"]);
+      expect(clientIds).toEqual(["stable-client-id", "stable-client-id"]);
+      expect(storage.getItem).toHaveBeenCalledOnce();
+      expect(storage.setItem).toHaveBeenCalledOnce();
+      expect(random).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+    }
+  });
+});
+
 describe("normalizeSettings", () => {
   it("uses defaults for missing, null, and array values", () => {
     expect(normalizeSettings(undefined)).toEqual(DEFAULT_SETTINGS);

@@ -92,6 +92,44 @@ test("no saved settings returns defaults", async t => {
   assert.deepEqual(res.body, DEFAULT_SETTINGS);
 });
 
+test("settings reads and writes are scoped to the client ID", async t => {
+  setConnected(t, true);
+  const savedSettings = new Map();
+  const findOne = t.mock.method(Settings, "findOne", filter => ({
+    lean: async () => savedSettings.get(filter.clientId) ?? null,
+  }));
+  const findOneAndUpdate = t.mock.method(Settings, "findOneAndUpdate", (filter, update) => {
+    const saved = { ...update.$set };
+    savedSettings.set(filter.clientId, saved);
+    return { lean: async () => saved };
+  });
+
+  const putRes = response();
+  await putSettings({
+    get: () => "client-A",
+    body: { defaultLevel: "strong", skipTypes: ["phone"] },
+  }, putRes);
+
+  const getARes = response();
+  await getSettings({ get: () => "client-A" }, getARes);
+  const getBRes = response();
+  await getSettings({ get: () => "client-B" }, getBRes);
+
+  assert.equal(putRes.statusCode, 200);
+  assert.deepEqual(getARes.body, {
+    defaultLevel: "strong",
+    skipTypes: ["phone"],
+  });
+  assert.deepEqual(getBRes.body, DEFAULT_SETTINGS);
+  assert.deepEqual(findOneAndUpdate.mock.calls[0].arguments[0], {
+    clientId: "client-A",
+  });
+  assert.deepEqual(findOne.mock.calls.map(call => call.arguments[0]), [
+    { clientId: "client-A" },
+    { clientId: "client-B" },
+  ]);
+});
+
 test("no MongoDB returns 503", async t => {
   setConnected(t, false);
   const req = { get: () => "client-123", body: { defaultLevel: "solid", skipTypes: [] } };
