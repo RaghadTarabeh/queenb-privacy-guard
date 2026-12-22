@@ -177,7 +177,7 @@ export default function App() {
       <main className={report ? "app has-results" : "app"}>
         <header className="app-header">
           <div className="app-header-title">
-            <h1>👑 QueenB Privacy Guard</h1>
+            <h1>🛡️ Privacy Guard</h1>
             <p>Check your photo before you post it</p>
           </div>
 

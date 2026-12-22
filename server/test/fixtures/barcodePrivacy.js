@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { cases, safe, barcodeScene } from "./barcodeScene.js";
+import { stages } from "./barcodePrivacyStatus.js";
 import { mock } from "node:test";
 import { once } from "node:events";
 import express from "express";
@@ -27,23 +28,24 @@ if (withoutPeopleModels) {
   } });
 }
 
-let stage = "setup";
+let stage = stages.setup;
+let server;
 async function verify() {
   const app = express();
   app.use("/api/scans", (await import("../../src/routes/scanRoutes.js")).default);
   app.get("/test-error", () => { throw new Error(cases[0][1]); });
   app.use(errorHandler);
-  const server = app.listen(0, "127.0.0.1");
+  server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
   const image = await barcodeScene();
-  stage = "service";
+  stage = stages.service;
   const hits = await barcodeAnalyze(image);
   safe(hits);
-  stage = "code count " + hits.length;
+  stage = stages.count;
   assert.equal(hits.length, cases.length);
   const ordered = [];
   for (const [i, [type]] of cases.entries()) {
-    stage = "service " + type;
+    stage = stages.serviceFinding;
     const hit = hits.find(h => h.type === type &&
       Math.floor((h.box.x+h.box.width/2)*2) === i%2 &&
       Math.floor((h.box.y+h.box.height/2)*4) === Math.floor(i/2));
@@ -54,16 +56,16 @@ async function verify() {
     assert.equal(Math.floor((x+width/2)*2), i%2);
     assert.equal(Math.floor((y+height/2)*4), Math.floor(i/2));
   }
-  stage = "merged findings";
+  stage = stages.merge;
   const { mergeFindings } = await import("../../src/services/aiService.js");
   const merged = mergeFindings(hits, []);
   safe(merged);
   assert.deepEqual(merged, hits);
-  stage = "risk report";
+  stage = stages.report;
   const risk = buildReport({ metadata: {}, aiFindings: merged });
   safe(risk);
   assert.equal(risk.findings.length, cases.length);
-  stage = "HTTP";
+  stage = stages.http;
   const form = new FormData();
   form.append("image", new Blob([image], { type: "image/png" }), "synthetic.png");
   const res = await fetch("http://127.0.0.1:" + server.address().port + "/api/scans", { method: "POST", body: form });
@@ -76,7 +78,7 @@ async function verify() {
   assert.equal(report.scanId, "mock-scan");
   // An incomplete people check appends a notice to the first finding's tip.
   // The notice is report text, not code content: verify it, then compare the barcode fields.
-  stage = "people coverage";
+  stage = stages.peopleCoverage;
   const people = report.metadata.peopleDetection;
   assert.ok(people);
   if (withoutPeopleModels) assert.deepEqual(people, { face: "missing", person: "missing" });
@@ -86,7 +88,7 @@ async function verify() {
     report.findings[0].tip = report.findings[0].tip.slice(0, -notice.length);
   }
   for (const [i, [type, , severity]] of cases.entries()) {
-    stage = "HTTP " + type;
+    stage = stages.httpFinding;
     const hit = ordered[i];
     const finding = report.findings.find(f => f.type === type && f.box?.x === hit.box.x && f.box?.y === hit.box.y);
     const expected = buildReport({ metadata: {}, aiFindings: [{ ...hit, source: "image" }] }).findings[0];
@@ -97,17 +99,26 @@ async function verify() {
     assert.equal(finding.severity, severity);
     assert.ok(finding.label && expected.tip);
   }
-  stage = "summary and logs";
+  stage = stages.summary;
   assert.deepEqual(writes, [{ riskLevel: "high", findingTypes: [...new Set(report.findings.map(f => f.type))] }]);
   safe(writes);
-  stage = "error response";
+  stage = stages.errorResponse;
   const failure = await fetch("http://127.0.0.1:" + server.address().port + "/test-error");
   assert.equal(failure.status, 500);
   safe(await failure.text());
   safe(logs);
-  server.close();
 }
-verify().then(() => process.exit(0), () => {
-  // Do not dump assertion inputs, decoded strings or raw responses on failure.
-  process.stdout.write("Failed privacy check at " + stage, () => process.exit(1));
-});
+
+let status = 0;
+try {
+  await verify();
+} catch {
+  status = stage;
+} finally {
+  if (server?.listening) {
+    const error = await new Promise(resolve => server.close(resolve));
+    if (error && !status) status = stages.cleanup;
+  }
+}
+// OCR workers are intentionally long-lived. End this isolated process explicitly.
+process.exit(status);

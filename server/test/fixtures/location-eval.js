@@ -61,4 +61,7 @@ for (const [name, ...rows] of cases) {
   assert.equal(results.length, 0);
 }
 console.log({ tp, fp, fn, meanIoU: sum / tp });
+// Machine-readable summary for tests. JSON is never colorized, unlike the
+// object above, which gets ANSI codes when FORCE_COLOR is set.
+console.log("LOCATION_EVAL_RESULT " + JSON.stringify({ tp, fp, fn, meanIoU: sum / tp }));
 process.exit(0);

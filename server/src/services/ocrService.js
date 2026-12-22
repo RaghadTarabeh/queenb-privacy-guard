@@ -140,19 +140,110 @@ export async function ocrAnalyze(buffer) {
   if (!empty && findings.length >= 2 && signs.length >= 2 &&
       /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(passes[1].value.data.text)) {
     await retryBands(image, info, findings, evidence, signs);
+  } else if (!empty && findings.length === 1 && findings[0].type === "address" &&
+      /^حي\s/u.test(evidence.get(findings[0]) || "")) {
+    // A short building line can disappear below a recognized district.
+    await retryBands(image, info, findings, evidence, signs, findings[0].box);
   }
   await recoverDigits(passes[1].value.data, image, info, findings, evidence);
   // A blank frame already spent its two band retries above.
-  if (!empty) await retryPhones(image, info, findings, evidence, passes);
+  const checkPhones = !empty && info.width * info.height <= 1500000;
+  // Never verify a trim on downsampled color alone: a small mark can vanish.
+  const checkLocations = width * height <= MAX_SIDE ** 2 && findings.some(isStreetLocation);
+  const pixels = checkPhones || checkLocations
+    ? await sharp(image).removeAlpha().grayscale().raw().toBuffer() : null;
+  if (checkPhones) await retryPhones(image, info, findings, evidence, passes, pixels);
   const excluded = excludedNumbers(passes[1].value.data, info);
   const kept = findings.filter(f => !excluded.some(e => e.confidence > f.confidence &&
     e.digits === evidence.get(f) && iou(e.box, f.box) >= 0.8));
-  return removeDuplicates(kept, evidence);
+  const results = removeDuplicates(kept, evidence);
+  if (!checkLocations) return results;
+  // Decode the original, oriented colors at most once, only for a proposed
+  // trim. Keep this scan-local buffer separate from the grayscale OCR input.
+  let colors;
+  for (const finding of results) {
+    if (!isStreetLocation(finding)) continue;
+    const pad = textPadding(finding.type);
+    const ink = refineVerticalBounds(finding.box, pixels, info, pad);
+    if (!ink) continue;
+    colors ??= await originalColors(buffer);
+    if (!colors) break;
+    if (uniformColorMargins(finding.box, ink, colors, info.height)) {
+      finding.box.y = (ink.first - pad) / info.height;
+      finding.box.height = (ink.last - ink.first + 2 * pad) / info.height;
+    }
+  }
+  return results;
 }
 
-async function retryPhones(image, size, findings, evidence, passes) {
+function isStreetLocation({ type }) {
+  return type === "street_sign" || type === "address" || type === "house_number";
+}
+
+async function originalColors(buffer) {
+  try {
+    const frame = await sharp(buffer).rotate().toColourspace("srgb").raw().toBuffer({ resolveWithObject: true });
+    const { data, info: { channels } } = frame;
+    if (channels !== 3 && channels !== 4) return null;
+    if (channels === 4) {
+      for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) return null;
+    }
+    return frame;
+  } catch {
+    // Optional validation must never remove an existing privacy finding.
+    return null;
+  }
+}
+
+function uniformColorMargins(box, ink, { data, info: { width, height, channels } }, preparedHeight) {
+  // Round outwards on the original pixel grid, including the safety gutter.
+  const left = Math.max(0, Math.floor(box.x * width));
+  const right = Math.min(width, Math.ceil((box.x + box.width) * width));
+  const top = Math.max(0, Math.floor(box.y * height));
+  const bottom = Math.min(height, Math.ceil((box.y + box.height) * height));
+  const first = Math.ceil(ink.first * height / preparedHeight);
+  const last = Math.floor(ink.last * height / preparedHeight);
+  const bg = (top * width + left) * channels;
+  for (let y = top; y < bottom; y++) {
+    if (y >= first && y < last) continue;
+    for (let x = left, i = (y * width + left) * channels; x < right; x++, i += channels) {
+      if (data[i] !== data[bg] || data[i + 1] !== data[bg + 1] || data[i + 2] !== data[bg + 2]) return false;
+    }
+  }
+  return true;
+}
+
+function refineVerticalBounds(box, pixels, { width, height }, pad) {
+  const left = Math.max(0, Math.round(box.x * width));
+  const right = Math.min(width, Math.round((box.x + box.width) * width));
+  const top = Math.max(0, Math.round(box.y * height));
+  const bottom = Math.min(height, Math.round((box.y + box.height) * height));
+  const background = pixels[top * width + left];
+  let first = bottom, last = top, strokeRows = 0;
+  for (let y = top; y < bottom; y++) {
+    let runs = 0, inStroke = false;
+    for (let x = left; x < right; x++) {
+      const contrast = Math.abs(pixels[y * width + x] - background);
+      if (contrast) {
+        // Only discard perfectly flat rows. Even a faint detached dot counts.
+        if (y < top + pad || y >= bottom - pad) return;
+        first = Math.min(first, y);
+        last = y + 1;
+      }
+      const strong = contrast >= 48;
+      if (strong && !inStroke) runs++;
+      inStroke = strong;
+    }
+    if (runs >= 3) strokeRows++;
+  }
+  // Require repeated strokes and substantial excess beyond the usual gutter.
+  // Preserve the full vertical envelope, including gaps between lines.
+  if (strokeRows < 3 || last - first + 2 * pad > .75 * (bottom - top)) return;
+  return { first, last };
+}
+
+async function retryPhones(image, size, findings, evidence, passes, pixels) {
   const {width,height}=size;
-  if(width*height>1500000)return;
   const lines = passes.flatMap(p=>linesOf(p.value.data));
   const prose=lines.filter(l=>l.confidence>=MIN_CONFIDENCE &&
     ((/\p{L}{3}/u.test(l.text)&&!/\p{Nd}/u.test(l.text)) ||
@@ -161,7 +252,6 @@ async function retryPhones(image, size, findings, evidence, passes) {
   const excluded = lines.filter(l=>unrelatedNumberPrefix(normalizeText(l.text).split(/\d/)[0]) ||
       reversedOrderNumber(l.words))
     .map(l=>normalizedBox(l.words||[],size));
-  const pixels=await sharp(image).removeAlpha().grayscale().raw().toBuffer();
   for(const f of findings)if(f.type==="phone")trimPhonePadding(f.box,pixels,size);
   let budget=2;
   for(const rect of phoneBands(pixels,width,height)){
@@ -170,7 +260,22 @@ async function retryPhones(image, size, findings, evidence, passes) {
     if(findings.some(f=>iou(f.box,box)>.15)||excluded.some(b=>iou(b,box)>.1))continue;
     if(prose.some(b=>iou(b,box)>.2))continue;
     if(!budget--)break;
-    const glyphs=await readDigitGroups(image,size,{x0:left,y0:top,x1:left+w,y1:top+h},{arabicPhone:true,pixels});
+    const region = {x0:left,y0:top,x1:left+w,y1:top+h};
+    let glyphs=await readDigitGroups(image,size,region,{arabicPhone:true,pixels});
+    // An English reader can preserve the mobile format and Western digits
+    // but mistake Arabic glyphs for letters or symbols. Require agreement
+    // with every Western digit and a clear Arabic shape at each other slot.
+    if (!glyphs) {
+      for (const line of lines) {
+        const token = line.text.trim();
+        if (!(line.confidence >= MIN_CONFIDENCE) ||
+            !/^05[\d\p{L}\p{Sc}]-[\d\p{L}\p{Sc}]{7}$/u.test(token) ||
+            ![1,2].includes(token.replace(/[\d-]/g,"").length) ||
+            iou(normalizedBox(line.words || [],size),box) <= .65) continue;
+        glyphs = await readDigitGroups(image,size,region,{pixels,mixedToken:token.replace("-","")});
+        break;
+      }
+    }
     if(glyphs && findSensitiveText(glyphs.digits).some(m=>m.type==="phone"&&m.text===glyphs.digits)){
       const phone={type:"phone",text:maskText("phone"),box:normalizedBox([{bbox:glyphs.bbox}],size),
         confidence:glyphs.similarity};
@@ -234,28 +339,60 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   return true;
 }
 
-async function retryBands(image, size, findings, evidence, signs = null) {
+async function retryBands(image, size, findings, evidence, signs = null, district = null) {
   // textBands caps work at two crops of <=440k output pixels each. Queue
   // delay must not silently suppress the second band.
   const frame = await sharp(image).raw().toBuffer({ resolveWithObject: true });
+  const rows = signs?.map(l => bounds(l.words || [])).filter(Boolean);
+  const bands = [];
   for (const {scale,...rect} of textBands(frame)) {
-    if (signs) {
-      const rows = signs.map(l => bounds(l.words || [])).filter(Boolean);
+    if (rows) {
       const bottom = rect.top + rect.height;
-      if (!rows.some(r => r.y1 <= rect.top) ||
-          !rows.some(r => r.y0 >= bottom) ||
-          rows.some(r => r.y1 > rect.top && r.y0 < bottom)) continue;
+      if (rows.some(r => r.y1 > rect.top && r.y0 < bottom)) continue;
+      if (district) {
+        const gap = rect.top - (district.y + district.height) * size.height;
+        if (gap < 0 || gap > district.height * size.height ||
+            Math.abs(rect.left - district.x * size.width) > rect.height) continue;
+      } else if (!rows.some(r => r.y1 <= rect.top) || !rows.some(r => r.y0 >= bottom)) continue;
     }
+    // A short label opposite a lower chat bubble can disappear in single-line mode.
+    // Keep the same two reads and project boxes using the actual resize factor.
+    const lowerBand = bands[0]?.rect;
+    const chatLabel = lowerBand && rect.top + rect.height <= lowerBand.top &&
+      lowerBand.top - rect.top - rect.height <= 3 * lowerBand.height &&
+      (rect.left + rect.width <= lowerBand.left || lowerBand.left + lowerBand.width <= rect.left);
+    const factor = chatLabel ? 2 : scale;
     const crop = await sharp(frame.data, { raw: frame.info }).extract(rect)
-      .resize(rect.width*scale).png({ compressionLevel: 1 }).toBuffer();
+      .resize(rect.width*factor).png({ compressionLevel: 1 }).toBuffer();
     const {data} = await readers[1].use(w => w.recognize(crop,
-      {tessedit_pageseg_mode:"7"}, {blocks:true}));
-    const matches = locateLines(linesOf(data), {width:rect.width*scale,height:rect.height*scale}, evidence);
+      {tessedit_pageseg_mode:chatLabel ? "13" : "7"}, {blocks:true}));
+    const lines = linesOf(data);
+    if (!signs) bands.push({ rect, lines });
+    const matches = locateLines(lines, {width:rect.width*factor,height:rect.height*factor}, evidence);
     for (const match of matches) {
-      if (signs && match.type !== "street_sign") continue;
-      if (projectCrop(match,rect,size,scale)) findings.push(match);
+      if (district) {
+        if (match.type !== "address" || !/^(?:بناية|شقة)\s+\d{1,4}$/u.test(evidence.get(match))) continue;
+      } else if (signs && match.type !== "street_sign") continue;
+      if (projectCrop(match,rect,size,factor)) findings.push(match);
     }
+    if (district) break;
   }
+  if (findings.length || bands.length !== 2) return;
+  // Chat bubbles may be on opposite sides. Reuse the two existing
+  // readings in physical order and require an unambiguous Arabic run.
+  const [upper, lower] = bands.sort((a,b) => a.rect.top - b.rect.top);
+  const label = upper.lines.length === 1 && indexLine(upper.lines[0]);
+  const { left, top, width, height } = lower.rect;
+  const gap = top - upper.rect.top - upper.rect.height;
+  if (!label || !/^(?:\p{Script=Arabic}+\s+)?(?:رقمي|هاتفي|رقم الهاتف)[:：]?$/u.test(label.text) ||
+      unrelatedNumberPrefix(label.text.split(/\s/)[0]) || gap < 0 || gap > 3 * height) return;
+  const result = await readDigitGroups(image, size,
+    { x0:left, y0:top, x1:left+width, y1:top+height }, { labelType:"phone", arabicLine:true });
+  if (!result || !findSensitiveText(result.digits).some(m => m.type === "phone" && m.text === result.digits)) return;
+  const finding = { type:"phone", text:maskText("phone"), box:normalizedBox([result],size),
+    confidence:Math.min(label.confidence/100, result.similarity) };
+  evidence.set(finding,result.digits);
+  findings.push(finding);
 }
 
 // Never guess a missing character. Re-read a small region and require a
@@ -322,7 +459,25 @@ async function retryLines(passes, findings, image, size, evidence) {
 async function recoverDigits(data, image, size, findings, evidence) {
   const lines = linesOf(data);
   let budget = 3;
-  for (const [i, raw] of lines.entries()) {
+  for (const [i, source] of lines.entries()) {
+    let raw = source;
+    // Mixed-direction OCR can put the leftmost house number before the Arabic street.
+    // Only reorder a compact token beside a labelled street, then verify its pixels.
+    const first = source.words?.[0];
+    if (i && /^[a-z]{1,4}$/i.test(first?.text) &&
+        /^عنوان (?:المنزل|البيت)$/.test(indexLine(lines[i-1])?.text ?? "")) {
+      const rest = source.words.slice(1);
+      const streetBox = bounds(rest);
+      const header = bounds(lines[i-1].words);
+      const b = bounds([first]);
+      if (header && b && streetBox && b.y0 >= header.y1 &&
+          b.y0 - header.y1 <= 2 * (header.y1 - header.y0) &&
+          header.x0 < streetBox.x1 && header.x1 > b.x0 && b.x1 <= streetBox.x0 && streetBox.x0 - b.x1 <= b.y1 - b.y0 &&
+          b.y0 < streetBox.y1 && b.y1 > streetBox.y0 &&
+          /^(?:شارع|طريق)\s/.test(indexLine({ ...source, words:rest })?.text ?? "")) {
+        raw = { ...source, words:[...rest, first] };
+      }
+    }
     const line = indexLine(raw);
     if (!line) continue;
     const label = line.text.trim();
@@ -428,7 +583,12 @@ function normalizedBox(words, { width, height }, type) {
   const b = bounds(words);
   if (!b || !(width > 0 && height > 0) || b.x1 <= 0 || b.y1 <= 0 || b.x0 >= width || b.y0 >= height) return null;
   // Keep every matched word intact, with a gutter for antialiased edges.
-  const pad = textPadding(type);
+  // Allow for sloped address baselines near the ends of a rotated line.
+  const start = words[0]?.bbox, end = words.at(-1)?.bbox;
+  const tilted = type === "address" && words.length >= 3 && start && end &&
+    Math.abs(start.y0 - end.y0) >= 5 && Math.abs(start.y1 - end.y1) >= 5 &&
+    (start.y0 - end.y0) * (start.y1 - end.y1) > 0;
+  const pad = textPadding(type) + (tilted ? 2 : 0);
   const x = Math.max(0, b.x0 - pad) / width;
   const y = Math.max(0, b.y0 - pad) / height;
   return { x, y, width: Math.min(1, (b.x1 + pad) / width) - x,

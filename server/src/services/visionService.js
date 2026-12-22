@@ -7,10 +7,52 @@
 // Require both server opt-in and per-scan consent before preparing an external request.
 
 import OpenAI from "openai";
+import { APIConnectionError, APIConnectionTimeoutError } from "openai/error";
 import sharp from "sharp";
 
 const MAX_SIDE = 1536;       // smaller photo = cheaper and faster, still clear enough
 const TIMEOUT_MS = 30000;
+const DEFAULT_MODEL = "gpt-6-luna";
+
+// Fixed internal codes for a failed Vision check. Only the code is logged:
+// never the provider message, response, request, image or key.
+export const VISION_DIAGNOSTICS = Object.freeze([
+  "vision_auth", "vision_permission", "vision_model_unavailable", "vision_rate_limited",
+  "vision_quota", "vision_network", "vision_timeout", "vision_preprocessing",
+  "vision_incomplete_response", "vision_invalid_json", "vision_invalid_output", "vision_unknown",
+]);
+
+// Uses only the SDK error class, the HTTP status and the provider's error code.
+export function classifyVisionError(error) {
+  try {
+    return classifyProviderError(error);
+  } catch {
+    return "vision_unknown";
+  }
+}
+
+function classifyProviderError(error) {
+  if (error instanceof APIConnectionTimeoutError) return "vision_timeout";
+  if (error instanceof APIConnectionError) return "vision_network";
+  const status = error?.status, code = error?.code;
+  if (status === 401) return "vision_auth";
+  if (status === 403) return "vision_permission";
+  if (status === 404 || code === "model_not_found") return "vision_model_unavailable";
+  if (status === 429) return code === "insufficient_quota" ? "vision_quota" : "vision_rate_limited";
+  return "vision_unknown";
+}
+
+// Silent by default: a line per scan would show when someone used the online
+// check. Set VISION_DIAGNOSTICS=true while troubleshooting.
+function reportVision(code) {
+  if (process.env.VISION_DIAGNOSTICS !== "true") return;
+  console.warn(`Vision check failed: ${VISION_DIAGNOSTICS.includes(code) ? code : "vision_unknown"}`);
+}
+
+// An empty or blank OPENAI_MODEL falls back to the default model.
+export function visionModel() {
+  return process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;
+}
 
 // What we ask the model to look for. Each type must also exist in riskService.js
 export const OBJECT_TYPES = {
@@ -44,6 +86,7 @@ export async function visionAnalyze(buffer, allowExternalAI = false, coverage = 
   if (allowExternalAI !== true) return [];
   // Fail closed until the requested check returns a usable, complete result.
   coverage.vision = "failed";
+  let stage = "prepare";
   try {
     const openai = getClient();
     if (!openai) {
@@ -58,9 +101,10 @@ export async function visionAnalyze(buffer, allowExternalAI = false, coverage = 
       .jpeg({ quality: 85 })
       .toBuffer();
 
+    stage = "request";
     const response = await openai.responses.create({
       store: false,
-      model: process.env.OPENAI_MODEL || "gpt-6-luna",
+      model: visionModel(),
       input: [
         {
           role: "user",
@@ -73,9 +117,18 @@ export async function visionAnalyze(buffer, allowExternalAI = false, coverage = 
       text: { format: { type: "json_schema", name: "privacy_objects", schema: SCHEMA, strict: true } },
     });
 
-    if (response.status !== "completed" || response.error || typeof response.output_text !== "string") return [];
+    if (response.status !== "completed" || response.error || typeof response.output_text !== "string" ||
+        !response.output_text.trim()) {
+      reportVision("vision_incomplete_response");
+      return [];
+    }
+    stage = "parse";
     const payload = JSON.parse(response.output_text);
-    if (!Array.isArray(payload?.objects) || Object.keys(payload).length !== 1) return [];
+    stage = "validate";
+    if (!Array.isArray(payload?.objects) || Object.keys(payload).length !== 1) {
+      reportVision("vision_invalid_output");
+      return [];
+    }
     const objects = payload.objects.filter(validObject);
     const findings = objects
       .map((o) => ({
@@ -87,9 +140,14 @@ export async function visionAnalyze(buffer, allowExternalAI = false, coverage = 
       }));
     // Keep usable detections even if another item was malformed.
     if (objects.length === payload.objects.length) coverage.vision = "ok";
+    else reportVision("vision_invalid_output");
     return findings;
-  } catch {
-    // Provider exceptions can include request data. Return only the status.
+  } catch (error) {
+    // Provider exceptions can include request data. Log only a fixed code.
+    reportVision(stage === "prepare" ? "vision_preprocessing"
+      : stage === "parse" ? "vision_invalid_json"
+      : stage === "validate" ? "vision_invalid_output"
+      : classifyVisionError(error));
     return [];
   }
 }

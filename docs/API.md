@@ -13,7 +13,38 @@ The development server defaults to `http://localhost:5000`. Responses below are 
 }
 ```
 
-`visionAvailable` is true when the server enables Vision and has a nonblank provider key. This flag does not test provider connectivity, model access, billing, the selected AI provider or the database. It does not grant consent.
+`visionAvailable` is configuration readiness. It is true only when `AI_PROVIDER=tesseract`, `VISION_ENABLED=true` and `OPENAI_API_KEY` is not blank. A blank `OPENAI_MODEL` uses the default model. With `AI_PROVIDER=mock` it is false, because demo scans never send a Vision request. The health check makes no external request, so `true` does not prove provider connectivity, a valid key, model access or billing. It says nothing about the database or the Privacy Advisor, and it does not grant consent.
+
+### Service diagnostics
+
+The server console prints one fixed code when a service is unavailable. Database codes print once at startup. Vision codes print only when `VISION_DIAGNOSTICS=true`, because a line per scan would show when someone used the online check; leave it off outside troubleshooting. Codes never include the provider or driver message, keys, URIs, hosts, IP addresses, file names, images or recognized text. They are not returned in API responses. A code names what failed, not why: for example, `db_timeout` can come from a blocked port, an IP access list or a slow network.
+
+| Console line | Code | Meaning |
+|---|---|---|
+| `Vision check failed: <code>` | `vision_auth` | The provider rejected the key (401). |
+| | `vision_permission` | The key cannot use this resource (403). |
+| | `vision_model_unavailable` | The model was not found or is not available to this key (404). |
+| | `vision_rate_limited` | Too many requests (429). |
+| | `vision_quota` | The account has no remaining quota (429 `insufficient_quota`). |
+| | `vision_network` | The provider could not be reached. |
+| | `vision_timeout` | The provider did not answer within 30 seconds. |
+| | `vision_preprocessing` | The photo could not be prepared. Nothing was sent. |
+| | `vision_incomplete_response` | The answer was not completed or had no text. |
+| | `vision_invalid_json` | The answer was not valid JSON. |
+| | `vision_invalid_output` | The JSON did not match the expected shape, or some items were invalid. |
+| | `vision_unknown` | Any other failure. |
+| `Database unavailable (<code>)...` | `db_invalid_uri` | `MONGO_URI` could not be parsed. |
+| | `db_dns` | The database host name could not be resolved. |
+| | `db_auth` | The database rejected the user name or password. |
+| | `db_tls` | The secure connection failed. |
+| | `db_timeout` | Every database server stopped answering. |
+| | `db_server_selection` | No database server could be selected, without a more specific reason. |
+| | `db_unknown` | Any other failure. |
+| `MONGO_URI is empty... [db_not_configured]` | `db_not_configured` | No database is configured. |
+
+A Vision failure marks only `metadata.coverage.vision` as `failed`. Local OCR, barcode, people and metadata findings are still returned. There is no automatic retry. Without a database the server still scans, stores nothing and the Advisor uses static advice.
+
+**Troubleshooting:** `vision_auth`, `vision_permission` or `vision_model_unavailable`: check the key and `OPENAI_MODEL` in `.env`. `vision_quota`: check billing. `db_dns`, `db_timeout` or `db_server_selection`: try another network, then check the cluster's network access settings in Atlas. `db_auth`: check the database user in Atlas.
 
 ## `GET /api/settings`
 Returns the caller's privacy preferences.
@@ -130,9 +161,6 @@ Only after the user opts in for that image, add `-F "allowExternalAI=true"` to t
   ],
   "metadata": {
     "hasMetadata": false,
-    "gps": null,
-    "device": null,
-    "takenAt": null,
     "peopleDetection": { "face": "ok", "person": "ok" },
     "coverage": { "vision": "failed" }
   }
@@ -152,7 +180,7 @@ The only public `source` values produced by `riskService.buildReport` are **`met
 
 | Origin | Public `source` | Details |
 | --- | --- | --- |
-| File GPS or device | `metadata` | `value` contains the GPS object or device string. These findings have no blur box. |
+| File GPS or device | `metadata` | Presence warning only, without a value or blur box. |
 | Local OCR, face or person detector | `image` | Text is represented by a generic category description. |
 | Local barcode/QR decoder | `image` | Internal `source: "barcode"` guides merging and field filtering before serialization. |
 | Optional online Vision | `image` | Internal `source: "vision"` is normalized when building the report. Provider descriptions and raw replies are omitted. |
@@ -171,16 +199,15 @@ Conditional fields:
 - `box` contains normalized `x`, `y`, `width` and `height` relative to the oriented image. The origin is the top-left corner. Multiply horizontal values by the displayed image width and vertical values by its height. Create a blur area only when a box exists. A landmark or technical warning can lack a box.
 - `confidence` is a detector score from 0 to 1 when available. `demo: true` marks synthetic mock findings.
 - `text` is optional. Never rely on it for display or blur. The barcode worker classifies content internally. Barcode-derived findings allow only the five common fields, `box` and `confidence`. They exclude decoded or partially masked text, domains, itinerary details, previews and internal comparison keys. Visible text outside a code can be detected separately by OCR.
-- `value` is for metadata findings. The active response may contain sensitive location and device information even though these values are excluded from storage.
+- Scan and History responses use `Cache-Control: no-store`. The scan response projects findings onto public fields and regenerates optional text from the category.
 
 ### File metadata
 
 | Field | Type and meaning |
 | --- | --- |
-| `hasMetadata` | Boolean indicating that the metadata parser returned data. It can be true even when all three fields below are null. |
-| `gps` | Object with numeric `lat` and `lon`, or `null`. The current extractor requires both values to be truthy, so zero coordinates can be omitted. |
-| `device` | Camera make and/or model string, or `null`. |
-| `takenAt` | ISO timestamp from the original capture date, or `null`. It does not create a separate finding. |
+| `hasMetadata` | Boolean indicating that the parser detected metadata. A capture date alone does not create a finding. |
+
+Clients migrating from older responses should check finding types for `gps` and `device`. The API omits `metadata.gps`, `metadata.device`, `metadata.takenAt` and finding `value`. Coordinates on either zero axis still trigger the GPS warning.
 
 ### Detector coverage
 
@@ -205,7 +232,7 @@ When this object is present and either status differs from `ok`, show an incompl
 | `skipped` | Vision was disabled, had no usable key, or the server was in mock mode. No online call was made. |
 | `failed` | Preparation, execution or validation failed. Examples include a timeout, rejection or unusable response. A partially invalid list may still contribute valid findings. |
 
-**Frontend handling.** Remember whether the current upload requested Vision. If requested, treat any value other than `ok`, including absent coverage from an older server, as unconfirmed. Absence is normal without consent. Vision failure alone adds no finding or risk points. A report with `riskLevel: "safe"` and an empty array can therefore be incomplete.
+**Frontend handling.** Remember whether the current upload requested Vision. If requested, treat any value other than `ok`, including absent coverage from an older server, as unconfirmed. Absence is normal without consent. If Vision failed or was skipped and the report would otherwise be empty, the API returns a low-severity `other` warning labeled `Incomplete scan` without a box, the same label used for incomplete people checks. Clients can hide it as a card and show only the incomplete banner. Its summary is `low` with category `other`. Existing detections retain their severity and boxes. Coverage remains the authoritative signal for completeness.
 
 Show one **Scan incomplete** warning naming the affected checks. Suppress the green success message while incomplete. Keep genuine findings, their risk badge and their blur regions. Never interpret a missing people status object as proof of successful detection or show demo results as a clean scan.
 
@@ -222,12 +249,19 @@ The scan controller and error middleware return JSON with a single `error` strin
 | 400 | `No image was sent. Use the field name 'image'.` | The controller received no file. |
 | 400 | `Only image files are allowed` | The declared file MIME type did not start with `image/`. |
 | 400 | `The image could not be decoded.` | The upload cannot be decoded in either mode, including unsupported content, corrupt headers, empty files and truncated images. After an unrecognized detector error, the server decodes the upload once in memory to decide between 400 and 500. |
+| 400 | `The image is too large to check.` | The image header describes more than 120,000,000 pixels (for example 12000x10001). Checked from the header before any detector runs, so a small file with a huge canvas is refused at once. |
+| 400 | `HEIC photos are not supported.` | The upload cannot be decoded and its `ftyp` box names an HEVC brand (`heic`, `heix`, `heim`, `heis`, `hevc`, `hevx`, `hevm`, `hevs`). The bundled image library has no HEVC decoder. |
 | 400 | `Invalid request` | Unexpected file field, multiple files, missing multipart boundary, malformed multipart header, premature end of form or malformed JSON. |
+| 404 | `Not found` | Unknown path under `/api`, for example `GET /api/scans/123`. |
 | 413 | `File too large` | File exceeds 10 MiB or the request parser returns 413. |
 | 415 | `Something went wrong on the server` | For example, an unsupported JSON charset rejected by Express before the scan route. |
 | 500 | `Something went wrong on the server` | Unclassified errors when the upload itself decodes, including a failed OCR or barcode worker or an unknown `AI_PROVIDER` value. |
 | 503 | `Scanner busy. Please retry.` | Scan capacity or a local worker queue is full. Retry later. |
 | 504 | `Detector timed out` | A local detector worker deadline reached the error handler. |
+
+HEIC and AVIF files whose box chain is broken (a box of size 0, smaller than its header, or past the end of the file) skip the EXIF read and report no metadata. exifr 7.1.3 can loop forever on such files and freeze the server.
+
+The browser client stops waiting after 90 seconds (`SCAN_TIMEOUT_MS`) and shows a timeout message. The server's own detector deadline is 60 seconds, so its 504 normally arrives first.
 
 Other middleware statuses without a specific message use `Something went wrong on the server`. Do not infer a 503 or 504 from a people or Vision status alone. Those checks can return incomplete coverage in a 200 report.
 
