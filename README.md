@@ -12,7 +12,7 @@ Built for girls aged 10-18, as part of the QueenB hackathon.
 | Frontend | React + Vite (also works as a Chrome extension) | `client/` |
 | Backend | Node.js + Express | `server/` |
 | Database | MongoDB + Mongoose | `server/src/models/` |
-| AI | pluggable (mock for now) | `server/src/services/aiService.js` |
+| AI | Local OCR, barcode and people detection, optional online Vision, or demo mode | `server/src/services/aiService.js` |
 
 ## How it works
 ```
@@ -20,41 +20,62 @@ React (client)  ──POST /api/scans (image)──▶  Express (server)
                                                ├─ metadataService  → GPS, device, date
                                                ├─ aiService        → what is SEEN in the photo
                                                ├─ riskService      → risk level + tips
-                                               └─ MongoDB          → saves results only (never the photo)
+                                               └─ MongoDB (optional) → anonymous risk and category summary
 React  ◀──── report (JSON) ───────────────────┘
        → shows warnings, marks areas, blurs, downloads a safe copy
 ```
-Full details: [`docs/API.md`](docs/API.md) · Tasks: [`docs/TASKS.md`](docs/TASKS.md)
+
+Full details: [`docs/API.md`](docs/API.md) · Privacy: [`docs/PRIVACY.md`](docs/PRIVACY.md) · Tasks: [`docs/TASKS.md`](docs/TASKS.md)
+
+## Privacy Advisor
+
+Multilingual privacy recommendations and prevention tips.
+See [Advisor Documentation](docs/ADVISOR.md).
+
+
 
 ## Run it locally
 
 ### Quick way (recommended)
-First time only:
-```bash
-npm install
-npm run setup
-copy server\.env.example server\.env
-copy client\.env.example client\.env
+Use Node.js 26 (tested with 26.14.0, including the experimental module mocks in the tests).
+From the repository root on a fresh checkout, run these commands in PowerShell.
+
+```powershell
+npm.cmd ci
+npm.cmd ci --prefix server
+npm.cmd ci --prefix client
+npm.cmd run models:setup --prefix server
+Copy-Item server/.env.example server/.env
+Copy-Item client/.env.example client/.env
+npm.cmd test
+npm.cmd run dev
 ```
-Every time:
-```bash
-npm run dev
-```
-This starts the server and the client together in one terminal.
+
+On macOS or Linux use `npm` and `cp`. Skip the copy commands for existing configuration.
+For local scanning set `AI_PROVIDER=tesseract`, leave `MONGO_URI` and `OPENAI_API_KEY` empty
+and set `VISION_ENABLED=false` in server/.env. Without a provider the server returns demo results.
+The model command downloads and verifies the two local ONNX models. Missing models
+give incomplete people coverage. English, Hebrew and Arabic OCR data come from npm
+and are prepared in server/.tesseract-data on first use.
+
+Open http://localhost:5173 and check http://localhost:5000/api/health.
+Development restarts the backend on JavaScript edits under server/src.
+Restart manually after configuration or dependency changes.
 
 > Windows PowerShell error "running scripts is disabled"? Use `npm.cmd` instead of `npm`.
 
 ### Manual way
-You need [Node.js](https://nodejs.org) (LTS). Open **two terminals** in VS Code.
+Use [Node.js](https://nodejs.org) 26 as above. Open **two terminals** in VS Code.
 
 **Terminal 1: server**
 ```bash
 cd server
 npm install
+npm run models:setup
 cp .env.example .env      # Windows: copy .env.example .env
 npm run dev
 ```
-Check: http://localhost:5000/api/health → `{"status":"ok"}`
+Check: http://localhost:5000/api/health → `{"status":"ok","visionAvailable":false}`
 
 **Terminal 2: client**
 ```bash
@@ -65,7 +86,7 @@ npm run dev
 ```
 Open http://localhost:5173
 
-The AI is in **mock** mode: it always returns 2 fake findings (marked "demo"), so the UI can be built before the real AI is ready.
+With `AI_PROVIDER=tesseract`, the server runs local image checks. The optional online check requires both server configuration and consent for each image. Check [detector coverage](docs/API.md#detector-coverage) before treating a scan as complete. With `AI_PROVIDER=mock` or no provider set, image analysis returns two demo findings. File metadata is still read in either mode.
 
 ## Use it as a Chrome extension
 ```bash

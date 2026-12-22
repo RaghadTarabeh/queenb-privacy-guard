@@ -1,19 +1,75 @@
 // All calls to the server live here, so components never call fetch() directly.
 
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+const API_URL = import.meta.env?.VITE_API_URL || "http://localhost:5000";
 
-export async function scanImage(file) {
+export class ScanError extends Error {}
+
+function validReport(report) {
+  const levels = ["safe", "low", "medium", "high"];
+  if (!report || Object.hasOwn(report, "error") || !Array.isArray(report.findings) ||
+      !report.metadata || typeof report.metadata !== "object" || Array.isArray(report.metadata)) return false;
+  let highest = 0;
+  for (const f of report.findings) {
+    if (!f || typeof f.type !== "string" || typeof f.label !== "string" ||
+        typeof f.tip !== "string" || !["image", "metadata"].includes(f.source)) return false;
+    const severity = levels.indexOf(f.severity);
+    if (severity < 1) return false;
+    highest = Math.max(highest, severity);
+    if (f.confidence !== undefined &&
+        (!Number.isFinite(f.confidence) || f.confidence < 0 || f.confidence > 1)) return false;
+    if (f.box != null) {
+      const { x, y, width, height } = f.box;
+      if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 ||
+          width <= 0 || height <= 0 || x + width > 1 + 1e-12 || y + height > 1 + 1e-12) return false;
+    }
+  }
+  return report.riskLevel === levels[highest];
+}
+
+// allowExternalAI: the user ticked "Deeper check with online AI" for THIS scan.
+// Only then may the server send the photo to OpenAI.
+// signal: cancels this request when the user chooses another photo.
+export async function scanImage(file, { allowExternalAI = false, signal } = {}) {
   const formData = new FormData();
   formData.append("image", file);
+  if (allowExternalAI === true) formData.append("allowExternalAI", "true");
 
-  const res = await fetch(`${API_URL}/api/scans`, {
-    method: "POST",
-    body: formData,
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data.error || "The server did not respond. Is it running?");
+  let res;
+  try {
+    res = await fetch(`${API_URL}/api/scans`, { method: "POST", body: formData, signal });
+  } catch {
+    throw new ScanError("Can't reach the scanner. Check your connection and try again.");
   }
-  return data; // shape: see docs/API.md
+  if (res.status === 413) throw new ScanError("Choose a photo smaller than 10 MB.");
+  if (res.status === 503) throw new ScanError("The scanner is busy. Try again shortly.");
+  let data;
+  try {
+    data = await res.json();
+  } catch (error) {
+    if (error instanceof TypeError) throw new ScanError("The connection was interrupted. Try again.");
+  }
+  if (!res.ok) {
+    if (res.status === 400 && ["The image could not be decoded.", "Only image files are allowed"].includes(data?.error)) {
+      throw new ScanError("This image could not be opened. Choose another photo.");
+    }
+    if (res.status === 504 && data?.error === "Detector timed out") {
+      throw new ScanError("The photo check took too long. Try again.");
+    }
+    if (res.status >= 500) throw new ScanError("The server couldn't finish the check. Try again later.");
+    throw new Error("Scan failed");
+  }
+  if (!validReport(data)) throw new ScanError("We couldn't check this photo. Choose it again to retry.");
+  return data;
+}
+
+// Asks the server which checks it offers. If the server is down, offer nothing extra.
+export async function getServerInfo() {
+  try {
+    const res = await fetch(`${API_URL}/api/health`);
+    if (!res.ok) return { visionAvailable: false };
+    const data = await res.json();
+    return { visionAvailable: data?.visionAvailable === true };
+  } catch {
+    return { visionAvailable: false };
+  }
 }

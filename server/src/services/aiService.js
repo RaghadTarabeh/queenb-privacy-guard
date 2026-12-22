@@ -1,5 +1,9 @@
+import sharp from "sharp";
+import { iou } from "./geometry.js";
+import { detectPeople } from "./peopleService.js";
 import { ocrAnalyze } from "./ocrService.js";
 import { barcodeAnalyze } from "./barcodeService.js";
+import { visionAnalyze } from "./visionService.js";
 
 // AI & Image Processing team works here.
 //
@@ -16,24 +20,42 @@ import { barcodeAnalyze } from "./barcodeService.js";
 // Boxes are RELATIVE (0..1) so they work for any image size on the screen.
 
 const PROVIDER = process.env.AI_PROVIDER || "mock";
+let activeScans = 0;
 
-export async function analyzeImage(buffer, mimeType) {
+export async function analyzeImage(buffer, mimeType, allowExternalAI = false, coverage = {}) {
   switch (PROVIDER) {
     case "mock":
+      // Real detectors decode their own input. Demo findings otherwise bypass decoding.
+      await sharp(buffer).resize(1, 1).raw().toBuffer();
+      if (allowExternalAI === true) coverage.vision = "skipped";
       return mockAnalyze();
     case "tesseract": {
-      // Runs on our own server. Two checks at the same time:
-      //   ocrAnalyze     -> text in the photo (phones, addresses, schools...)
-      //   barcodeAnalyze -> barcodes and QR codes (boarding passes, links...)
-      const [textFindings, codeFindings] = await Promise.all([
-        ocrAnalyze(buffer),
-        barcodeAnalyze(buffer),
-      ]);
-      return [...codeFindings, ...textFindings];
+      // People detection always stays local, independent of Vision consent.
+      //   ocrAnalyze     -> text in the photo (phones, addresses, schools...)      our server
+      //   barcodeAnalyze -> barcodes and QR codes (boarding passes, links...)      our server
+      //   visionAnalyze  -> objects (passport, ID card, house number, uniform...)  OpenAI,
+      //                     requires server opt-in and consent for this scan
+      if (activeScans >= 2) {
+        throw Object.assign(new Error("Scanner busy. Please retry."), { status: 503 });
+      }
+      activeScans++;
+      try {
+        // Keep the slot until all siblings settle, including on a failed scan.
+        const results = await Promise.allSettled([
+          ocrAnalyze(buffer),
+          barcodeAnalyze(buffer),
+          visionAnalyze(buffer, allowExternalAI, coverage),
+          detectPeople(buffer).catch(() => ({ findings: [], coverage: { face: "failed", person: "failed" } })),
+        ]);
+        const failure = results.find(r => r.status === "rejected");
+        if (failure) throw failure.reason;
+        const [textFindings, codeFindings, objectFindings, people] = results.map(r => r.value);
+        Object.assign(coverage, people.coverage);
+        return mergeFindings([...codeFindings, ...textFindings, ...people.findings], objectFindings);
+      } finally {
+        activeScans--;
+      }
     }
-    // TODO: add a real provider, for example:
-    // case "google-vision": return googleVisionAnalyze(buffer);
-    // case "openai":        return openAIAnalyze(buffer, mimeType);
     default:
       throw new Error(`Unknown AI_PROVIDER: ${PROVIDER}`);
   }
@@ -57,4 +79,24 @@ function mockAnalyze() {
       demo: true,
     },
   ];
+}
+
+// Prefer readable text only for comparable regions. Preserve broader evidence.
+export function mergeFindings(exact, objects) {
+  const merged = [...exact];
+  for (const object of objects) {
+    const index = merged.findIndex(f => {
+      if (!f.box || !object.box || f.source === "barcode") return false;
+      const equivalent = f.type === object.type ||
+        (f.type === "address" && object.type === "street_sign") ||
+        (f.type === "street_sign" && object.type === "address");
+      return equivalent && iou(f.box, object.box) >= 0.65;
+    });
+    if (index < 0) merged.push(object);
+    else if (object.type === "address" && merged[index].type === "street_sign") {
+      // Keep the stronger classification with its own confidence and the text region.
+      merged[index] = { ...object, box: merged[index].box };
+    }
+  }
+  return merged;
 }

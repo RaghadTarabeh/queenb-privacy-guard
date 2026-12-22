@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { BLUR_LEVELS, drawWithBlur, downloadCanvas } from "../utils/blur.js";
 import { uiTranslations } from "../utils/uiTranslations.js";
+import { drawWithBlur, downloadCanvas } from "../utils/blur.js";
 import BlurPopover from "./BlurPopover.jsx";
 
 const MIN_DRAG_SIZE = 0.01;
@@ -24,6 +25,7 @@ function getDragBox(start, end) {
 }
 
 function createManualArea(box, id, level) {
+export function createManualArea(box, id, level) {
   return {
     id,
     box,
@@ -34,9 +36,15 @@ function createManualArea(box, id, level) {
   };
 }
 
-export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, canUndo, defaultLevel }) {
-  const { language } = useLanguage();
-  const t = uiTranslations[language];
+export default function ImagePreview({
+  imageUrl,
+  areas,
+  onAreasChange,
+  onUndo,
+  onClearAll,
+  canUndo,
+  defaultLevel,
+}) {
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
   const canvasWrapRef = useRef(null);
@@ -45,8 +53,10 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
   const manualIdRef = useRef(0);
 
   const [dragStart, setDragStart] = useState(null);
+  const [dragEnd, setDragEnd] = useState(null);
   const [openAreaId, setOpenAreaId] = useState(null);
   const openArea = areas.find((area) => area.id === openAreaId);
+  const dragBox = dragStart && dragEnd ? getDragBox(dragStart, dragEnd) : null;
 
   function redraw() {
     const img = imgRef.current;
@@ -57,23 +67,76 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
   useEffect(redraw, [areas, imageUrl]);
 
   useEffect(() => {
+    const wrap = canvasWrapRef.current;
+    if (!wrap) return;
+    const observer = new ResizeObserver(redraw);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [areas, imageUrl]);
+
+  useEffect(() => {
     if (openAreaId || !pendingFocusRef.current) return;
     pendingFocusRef.current.focus();
     pendingFocusRef.current = null;
   }, [openAreaId]);
 
-  function handleMouseUp(event) {
+  useEffect(() => {
     if (!dragStart) return;
-    const box = getDragBox(dragStart, getRelativePoint(canvasRef.current, event));
-    setDragStart(null);
 
-    if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
+    function handleMouseMove(event) {
+      setDragEnd(getRelativePoint(canvasRef.current, event));
+    }
 
     const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
     activeTriggerRef.current = null;
     onAreasChange([...areas, newArea]);
     setOpenAreaId(newArea.id);
   }
+    function cancelDrag() {
+      setDragStart(null);
+      setDragEnd(null);
+    }
+
+    function handleMouseUp(event) {
+      const canvas = canvasRef.current;
+      const rect = canvas.getBoundingClientRect();
+      const isInside =
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom;
+
+      if (!isInside) {
+        cancelDrag();
+        return;
+      }
+
+      const box = getDragBox(dragStart, getRelativePoint(canvas, event));
+      cancelDrag();
+
+      if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
+
+      const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
+      activeTriggerRef.current = null;
+      onAreasChange([...areas, newArea]);
+      setOpenAreaId(newArea.id);
+    }
+
+    function handleKeyDown(event) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      cancelDrag();
+    }
+
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("mouseup", handleMouseUp);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [dragStart, areas, onAreasChange, defaultLevel]);
 
   function closePopover(restoreFocus = false) {
     if (restoreFocus && activeTriggerRef.current) {
@@ -106,14 +169,30 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
       <div ref={canvasWrapRef} className="canvas-wrap">
         <canvas
           ref={canvasRef}
-          onMouseDown={(event) => setDragStart(getRelativePoint(canvasRef.current, event))}
-          onMouseUp={handleMouseUp}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            const start = getRelativePoint(canvasRef.current, event);
+            setDragStart(start);
+            setDragEnd(start);
+          }}
         />
+
+        {dragStart && dragEnd && (
+          <div
+            className="drag-selection"
+            style={{
+              left: `${dragBox.x * 100}%`,
+              top: `${dragBox.y * 100}%`,
+              width: `${dragBox.width * 100}%`,
+              height: `${dragBox.height * 100}%`,
+            }}
+          />
+        )}
 
         {areas.map((area) => (
           <button
             key={area.id}
-            className={`box${openAreaId === area.id ? " is-selected" : ""}`}
+            className={`box${area.blurred === false ? " is-marked" : ""}${openAreaId === area.id ? " is-selected" : ""}`}
             style={{
               left: `${area.box.x * 100}%`,
               top: `${area.box.y * 100}%`,
@@ -124,6 +203,7 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
             aria-label={(area.blurred === false ? t.areaNotBlurred : t.areaBlurred)
               .replace("{type}", area.type)
               .replace("{level}", t.blurLevels[area.level] ?? t.blurLevels[BLUR_LEVELS.SOLID])}
+            aria-label={`${area.type}: ${area.blurred === false ? "marked but not blurred" : `${area.level} blur`}. Click to change.`}
             aria-controls="blur-popover"
             aria-expanded={openAreaId === area.id}
             onClick={(event) => {
@@ -152,6 +232,30 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
         </button>
         <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
           {t.downloadSafePhoto}
+      <p className="hint">
+        {areas.length
+          ? "Click a frame to choose its blur level. Drag on the photo to add an area."
+          : "No areas are hidden. Drag on the photo to add one."}
+      </p>
+
+      <div className="actions">
+        <button type="button" className="secondary" onClick={onUndo} disabled={!canUndo}>
+          Undo
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            activeTriggerRef.current = null;
+            closePopover();
+            onClearAll();
+          }}
+          disabled={!areas.length}
+        >
+          Clear all
+        </button>
+        <button type="button" className="primary" onClick={() => downloadCanvas(imgRef.current, areas)}>
+          Download safe photo
         </button>
       </div>
     </div>

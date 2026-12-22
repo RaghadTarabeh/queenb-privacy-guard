@@ -29,6 +29,7 @@ function getStorage() {
 export function normalizeSettings(settings) {
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
     throw new Error("Invalid settings");
+    return { ...DEFAULT_SETTINGS };
   }
 
   if (!Array.isArray(settings.skipTypes) ||
@@ -42,6 +43,13 @@ export function normalizeSettings(settings) {
 
   return {
     defaultLevel: settings.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel,
+    return { ...DEFAULT_SETTINGS };
+  }
+
+  return {
+    defaultLevel: VALID_LEVELS.includes(settings.defaultLevel)
+      ? settings.defaultLevel
+      : DEFAULT_SETTINGS.defaultLevel,
     skipTypes: [...settings.skipTypes],
   };
 }
@@ -53,10 +61,24 @@ export async function loadSettings() {
     : JSON.parse(storage.getItem(STORAGE_KEY) || "null");
   if (stored === null || stored === undefined) return { ...DEFAULT_SETTINGS };
   return normalizeSettings(stored);
+  try {
+    const { type, storage } = getStorage();
+    const stored = type === "chrome"
+      ? (await storage.get(STORAGE_KEY))[STORAGE_KEY]
+      : JSON.parse(storage.getItem(STORAGE_KEY) || "null");
+    if (stored === null) return { ...DEFAULT_SETTINGS };
+    return normalizeSettings(stored);
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
 }
 
 export async function saveSettings(settings) {
   const normalized = normalizeSettings(settings);
+  if (!settings || !Array.isArray(settings.skipTypes) ||
+      settings.skipTypes.some((type) => typeof type !== "string")) {
+    throw new Error("Invalid settings");
+  }
 
   const { type, storage } = getStorage();
   if (type === "chrome") {

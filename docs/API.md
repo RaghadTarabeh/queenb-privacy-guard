@@ -1,91 +1,249 @@
-# API Contract
+# Scan API
 
-This file is the "agreement" between Frontend and Backend.
-If you change a field here, tell the team before you change the code.
-
-Base URL (development): `http://localhost:5000`
-
----
+The development server defaults to `http://localhost:5000`. Responses below are JSON. A successful HTTP request can still contain an incomplete scan. Check [detector coverage](#detector-coverage) before showing a success message.
 
 ## `GET /api/health`
-Checks that the server is running.
 
-**Response 200**
+**200 OK** returns the server status and whether the UI should offer the online check.
+
 ```json
-{ "status": "ok" }
+{
+  "status": "ok",
+  "visionAvailable": false
+}
 ```
 
----
+`visionAvailable` is true when the server enables Vision and has a nonblank provider key. This flag does not test provider connectivity, model access, billing, the selected AI provider or the database. It does not grant consent.
 
 ## `POST /api/scans`
-Send one image, get back the privacy report.
 
-**Request:** `multipart/form-data` with one field:
+### Request
 
-| field | type | notes |
-|---|---|---|
-| `image` | file | image only, max 10 MB |
+Send one `multipart/form-data` request per image. Let the HTTP client generate the multipart boundary.
 
-**Response 200**
+| Field | Required | Format and behavior |
+| --- | --- | --- |
+| `image` | Yes | One file with a declared MIME type starting with `image/`. The file limit is 10 MiB (10,485,760 bytes), inclusive. The upload stays in server memory. A matching MIME type does not guarantee the image can be decoded. |
+| `allowExternalAI` | No | Text field. Send exactly one lowercase string `true` to request the online check for this image. Omit it for local-only processing. |
+
+The controller compares the parsed field to the exact string `"true"`. It does not trim or coerce values. Missing, empty, `false`, `TRUE`, `1`, whitespace-padded and repeated values (even two `true` fields) do not authorize an external request. Ask again for each image, including a retry after failure.
+
+**Local-only example** using a synthetic PNG in the current directory, with no external consent:
+
+```sh
+curl -F "image=@synthetic-card.png;type=image/png" http://localhost:5000/api/scans
+```
+
+Only after the user opts in for that image, add `-F "allowExternalAI=true"` to the command.
+
+### Processing and privacy
+
+- The server reads file metadata in both modes. With `AI_PROVIDER=tesseract`, English, Hebrew and Arabic OCR, barcode/QR decoding and face/person detection run locally on the server. A phone number can be detected without Vision.
+- With explicit consent and server-side Vision enabled and configured, the real pipeline can send an oriented, resized JPEG to OpenAI. The image can still show a readable code or other private information. The local barcode decoder does not send its decoded payload to Vision. The request sets `store: false`. Do not promise that external processing has no retention.
+- With `AI_PROVIDER=mock` (also the default when unset or empty), the server decodes the upload before returning two fixed demo findings. Real file metadata can still add findings. Mock mode does not run the local image detectors or call Vision. A requested online check is marked `skipped`.
+
+### Response
+
+**200 OK** returns a report. This synthetic example shows a locally detected phone number when the requested online check failed. The phone remains available for blur.
+
 ```json
 {
   "riskLevel": "high",
   "findings": [
     {
-      "type": "gps",
-      "source": "metadata",
-      "severity": "high",
-      "label": "Location saved inside the photo",
-      "tip": "Anyone who downloads the photo can see where it was taken...",
-      "value": { "lat": 32.0853, "lon": 34.78177 }
-    },
-    {
-      "type": "license_plate",
+      "type": "phone",
       "source": "image",
-      "severity": "medium",
-      "label": "Car license plate",
-      "tip": "A plate can lead someone to your family or your home.",
-      "box": { "x": 0.35, "y": 0.7, "width": 0.3, "height": 0.08 },
-      "confidence": 0.9,
-      "text": "12-345-67"
+      "severity": "high",
+      "label": "Phone number",
+      "tip": "A phone number may allow direct contact. Hide it if it should stay private.",
+      "text": "Phone number",
+      "confidence": 0.88,
+      "box": { "x": 0.12, "y": 0.36, "width": 0.28, "height": 0.08 }
     }
   ],
   "metadata": {
-    "hasMetadata": true,
-    "gps": { "lat": 32.0853, "lon": 34.78177 },
-    "device": "Apple iPhone 13",
-    "takenAt": "2026-11-20T15:32:10.000Z"
-  },
-  "scanId": "6750f1..."
+    "hasMetadata": false,
+    "gps": null,
+    "device": null,
+    "takenAt": null,
+    "peopleDetection": { "face": "ok", "person": "ok" },
+    "coverage": { "vision": "failed" }
+  }
 }
 ```
 
-### Field notes
-- `riskLevel`: `"safe" | "low" | "medium" | "high"`, the highest severity found.
-- `source`: `"metadata"` (hidden data in the file) or `"image"` (seen in the picture by AI).
-- `box`: only for `source: "image"`. **Relative** to the image size (0 to 1), so it works at any display size.
-  To get pixels: `x * imageWidth`, `y * imageHeight`, etc.
-- `type` values: `gps`, `device`, `id_card`, `phone`, `address`, `license_plate`, `school`, `screen`, `face`, `other`.
-- `demo: true`: fake result from the mock AI (while `AI_PROVIDER=mock`).
-- `scanId`: only when a database is connected.
+| Field | Meaning |
+| --- | --- |
+| `riskLevel` | Highest finding severity (`low`, `medium`, `high`), or `safe` for no findings. It does not certify that every check succeeded. |
+| `findings` | Array of findings, possibly empty. Separate regions may have the same type. |
+| `metadata` | File metadata and conditional detector statuses described below. |
+| `scanId` | Optional string ID when the server receives confirmation of a saved summary within the wait period. Absence does not prove that a write failed. |
 
-**Errors** (always the same shape)
+### Findings and public sources
+
+The only public `source` values produced by `riskService.buildReport` are **`metadata`** and **`image`**.
+
+| Origin | Public `source` | Details |
+| --- | --- | --- |
+| File GPS or device | `metadata` | `value` contains the GPS object or device string. These findings have no blur box. |
+| Local OCR, face or person detector | `image` | Text is represented by a generic category description. |
+| Local barcode/QR decoder | `image` | Internal `source: "barcode"` guides merging and field filtering before serialization. |
+| Optional online Vision | `image` | Internal `source: "vision"` is normalized when building the report. Provider descriptions and raw replies are omitted. |
+| Demo results or standalone people warning | `image` | Check `demo` and the warning rules below before treating these as detections. |
+
+Do not use `source` to infer whether Vision ran. For example, a code containing personal information may produce an `email` finding with `source: "image"`. The internal detector names are not public source options.
+
+Every finding includes `type`, `source`, `severity`, `label` and `tip`. A repeated recommendation may have an empty `tip`. Supported types are:
+
+- `gps`, `device`, `id_card`, `phone`, `id_number`, `credit_card`, `email`, `social_handle`
+- `boarding_pass`, `qr_code`, `barcode`, `passport`, `document`, `house_number`, `street_sign`, `package_label`
+- `landmark`, `address`, `license_plate`, `school`, `screen`, `face`, `person`, `other`
+
+Conditional fields:
+
+- `box` contains normalized `x`, `y`, `width` and `height` relative to the oriented image. The origin is the top-left corner. Multiply horizontal values by the displayed image width and vertical values by its height. Create a blur area only when a box exists. A landmark or technical warning can lack a box.
+- `confidence` is a detector score from 0 to 1 when available. `demo: true` marks synthetic mock findings.
+- `text` is optional. Never rely on it for display or blur. The barcode worker classifies content internally. Barcode-derived findings allow only the five common fields, `box` and `confidence`. They exclude decoded or partially masked text, domains, itinerary details, previews and internal comparison keys. Visible text outside a code can be detected separately by OCR.
+- `value` is for metadata findings. The active response may contain sensitive location and device information even though these values are excluded from storage.
+
+### File metadata
+
+| Field | Type and meaning |
+| --- | --- |
+| `hasMetadata` | Boolean indicating that the metadata parser returned data. It can be true even when all three fields below are null. |
+| `gps` | Object with numeric `lat` and `lon`, or `null`. The current extractor requires both values to be truthy, so zero coordinates can be omitted. |
+| `device` | Camera make and/or model string, or `null`. |
+| `takenAt` | ISO timestamp from the original capture date, or `null`. It does not create a separate finding. |
+
+### Detector coverage
+
+**People.** When available, `metadata.peopleDetection` contains separate `face` and `person` statuses. It is omitted in mock mode. Read both fields independently.
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | Detector completed, possibly with zero detections. |
+| `missing` | A required local model file was not found. |
+| `failed` | Detector initialization or execution failed. |
+| `busy` | The local people detector was already occupied. |
+| `invalid_image` | Preparing the input for people detection failed. |
+| `timeout` | The people detection deadline expired. |
+
+When this object is present and either status differs from `ok`, show an incomplete people check. The server appends a warning to the first finding's `tip`, or, if there are no findings, emits a standalone `other` finding labeled `Incomplete scan` with severity `low` and no box. Exclude that warning from detection counts and blur areas. Hide the low-risk badge if this warning is the only result.
+
+**Vision.** The server includes `metadata.coverage.vision` only for a valid explicit request. Local-only responses omit `metadata.coverage`.
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | A completed, valid response, including an empty list. |
+| `skipped` | Vision was disabled, had no usable key, or the server was in mock mode. No online call was made. |
+| `failed` | Preparation, execution or validation failed. Examples include a timeout, rejection or unusable response. A partially invalid list may still contribute valid findings. |
+
+**Frontend handling.** Remember whether the current upload requested Vision. If requested, treat any value other than `ok`, including absent coverage from an older server, as unconfirmed. Absence is normal without consent. Vision failure alone adds no finding or risk points. A report with `riskLevel: "safe"` and an empty array can therefore be incomplete.
+
+Show one **Scan incomplete** warning naming the affected checks. Suppress the green success message while incomplete. Keep genuine findings, their risk badge and their blur regions. Never interpret a missing people status object as proof of successful detection or show demo results as a clean scan.
+
+### Errors
+
+The scan controller and error middleware return JSON with a single `error` string. For example, a **503** response is:
+
 ```json
-{ "error": "Only image files are allowed" }
+{ "error": "Scanner busy. Please retry." }
 ```
-| status | when |
-|---|---|
-| 400 | no image / not an image |
-| 413 | image larger than 10 MB |
-| 500 | server error |
+
+| HTTP | Exact `error` | Condition |
+| --- | --- | --- |
+| 400 | `No image was sent. Use the field name 'image'.` | The controller received no file. |
+| 400 | `Only image files are allowed` | The declared file MIME type did not start with `image/`. |
+| 400 | `The image could not be decoded.` | The upload cannot be decoded in either mode, including unsupported content, corrupt headers, empty files and truncated images. After an unrecognized detector error, the server decodes the upload once in memory to decide between 400 and 500. |
+| 400 | `Invalid request` | Unexpected file field, multiple files, missing multipart boundary, malformed multipart header, premature end of form or malformed JSON. |
+| 413 | `File too large` | File exceeds 10 MiB or the request parser returns 413. |
+| 415 | `Something went wrong on the server` | For example, an unsupported JSON charset rejected by Express before the scan route. |
+| 500 | `Something went wrong on the server` | Unclassified errors when the upload itself decodes, including a failed OCR or barcode worker or an unknown `AI_PROVIDER` value. |
+| 503 | `Scanner busy. Please retry.` | Scan capacity or a local worker queue is full. Retry later. |
+| 504 | `Detector timed out` | A local detector worker deadline reached the error handler. |
+
+Other middleware statuses without a specific message use `Something went wrong on the server`. Do not infer a 503 or 504 from a people or Vision status alone. Those checks can return incomplete coverage in a 200 report.
+
+## Storage and `GET /api/scans`
+
+When MongoDB is connected, the server attempts an anonymous write of `riskLevel` and distinct allowlisted `findingTypes` only. An empty findings list produces `[]`. The model adds its own ID, timestamps and version. The write excludes photos, boxes, metadata values, OCR text, decoded codes, Vision responses and technical coverage details. The category `gps` indicates presence only. A standalone people warning can contribute `other`.
+
+The active report remains available when storage is offline or fails. The server waits up to 2.5 seconds for the write. A late write may succeed without a returned `scanId`. A stored summary cannot establish whether all detectors completed.
+
+If the server observes a client disconnect during detection, it lets the running checks settle and skips the summary write. Disconnecting cannot undo a write that already started.
+
+**200 OK** on this branch, which has no authentication middleware supplying a trusted owner:
+
+```json
+[]
+```
+
+The endpoint never lists anonymous summaries. Query parameters, headers and request bodies cannot supply the owner. With a trusted server-side `req.user._id` and an active database connection, the query selects up to 20 newest records for that owner, returning only `_id`, `riskLevel`, distinct approved `findingTypes` and `createdAt`. Invalid risk levels or missing category arrays are filtered out. Missing or invalid ownership, unavailable storage and query errors all return `[]`.
 
 ---
 
-## `GET /api/scans`
-Last 20 scans (results only, never images). Returns `[]` when no database is connected.
+## `POST /api/advisor/explain`
+
+Returns privacy recommendations for detected finding types
+in the requested language.
+
+**Request:** `application/json`
 
 ```json
-[
-  { "_id": "6750f1...", "riskLevel": "high", "findingTypes": ["gps", "license_plate"], "createdAt": "..." }
-]
+{
+  "types": ["phone"],
+  "language": "en"
+}
 ```
+
+| field | type | notes |
+|---|---|---|
+| `types` | string[] | Up to 50 finding types |
+| `language` | string | `en`, `he` or `ar`. Default: `en` |
+
+**Response 200** (illustrative example)
+
+```json
+{
+  "language": "en",
+  "source": "static",
+  "advice": [
+    {
+      "type": "phone",
+      "title": "Phone number",
+      "explanation": "A phone number may expose contact information.",
+      "recommendation": "Blur the number before sharing.",
+      "prevention": "Check images for visible contact details."
+    }
+  ],
+  "unsupportedTypes": []
+}
+```
+
+
+### Field notes
+
+- `source`: `"cache" | "ai" | "static" | "mixed"`.
+- `unsupportedTypes`: requested categories without available advice, including unsupported categories.
+- Duplicate finding types are removed.
+- Each finding type must be a non-empty string of up to 50 characters.
+- Only approved or AI-verified cached translations with valid content are returned.
+- The original English recommendation must also be verified.
+- External advisor AI integration supports recommendation generation, validation and translation repair.
+- AI generation is disabled by default and requires server configuration, an API key, a supported model and an available database.
+- AI processing is limited to five finding types per request.
+- Static fallback currently supports `phone`, `address` and `gps`.
+- The frontend can display basic scan recommendations when extended advice is unavailable.
+- The request contains no images or raw personal information.
+- External AI receives generic finding categories and reusable advice content for generation, translation and validation.
+- Live AI integration testing is still pending.
+
+
+**Errors**
+
+| status | when |
+|---|---|
+| 400 | Invalid finding types or unsupported language |
+| 500 | Unexpected server error |
+
+See [ADVISOR.md](ADVISOR.md) for architecture and implementation details.
