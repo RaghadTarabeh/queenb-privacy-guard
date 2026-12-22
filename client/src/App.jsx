@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.j
 import Advisor from "./components/Advisor.jsx";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
+import HistoryPage from "./components/HistoryPage.jsx";
 
 export function createDetectedAreas(
   findings,
@@ -52,6 +53,7 @@ export default function App() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [tab, setTab] = useState("scan"); // "scan" or "history"
   const [areas, setAreas] = useState([]);
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
@@ -174,7 +176,7 @@ export default function App() {
 
   return (
     <LanguageProvider>
-      <main className={report ? "app has-results" : "app"}>
+      <main className={tab === "history" ? "app is-history" : report ? "app has-results" : "app"}>
         <header className="app-header">
           <div className="app-header-title">
             <h1>👑 QueenB Privacy Guard</h1>
@@ -206,6 +208,18 @@ export default function App() {
             </span>
           </div>
         </header>
+
+        <nav className="tabs" aria-label="Pages">
+          <button type="button" className={tab === "scan" ? "active" : ""} aria-pressed={tab === "scan"} onClick={() => setTab("scan")}>
+            🔍 Scan
+          </button>
+          <button type="button" className={tab === "history" ? "active" : ""} aria-pressed={tab === "history"} onClick={() => setTab("history")}>
+            📊 My history
+          </button>
+        </nav>
+
+        {/* Loads fresh data every time the tab opens */}
+        {tab === "history" && <HistoryPage />}
 
         {settings && (
           <SettingsPanel

@@ -8,6 +8,8 @@ import { errorHandler } from "./middleware/errorHandler.js";
 import { isVisionEnabled } from "./services/visionService.js";
 import advisorRoutes from "./routes/advisorRoutes.js";
 import settingsRoutes from "./routes/settingsRoutes.js";
+import historyRoutes from "./routes/historyRoutes.js";
+import { readHistoryOwner } from "./middleware/clientId.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -26,7 +28,8 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", visionAvailable: isVisionEnabled() });
 });
 
-app.use("/api/scans", scanRoutes);
+app.use("/api/scans", readHistoryOwner, scanRoutes);
+app.use("/api/history", historyRoutes);
 app.use("/api/advisor", advisorRoutes);
 app.use("/api/settings", settingsRoutes);
 

@@ -249,6 +249,26 @@ The endpoint never lists anonymous summaries. Query parameters, headers and requ
 
 ---
 
+## Scan history: `/api/history`
+
+Results only, never images. Every request needs `X-Anonymous-Client-ID` (8 to 64 letters, numbers or `-`). Missing or invalid gives `400`.
+The ID is created in the browser and shared with the settings feature through the `anonymous-client-id` key in `localStorage`.
+
+A scan joins the history only when `POST /api/scans` also has `X-Save-History: true` and a valid `X-Anonymous-Client-ID`. History is **off by default**.
+
+| Request | Response |
+| --- | --- |
+| `GET /api/history` | `{ scans, page, limit, total, totalPages, dbConnected }`, newest first |
+| `GET /api/history/stats` | `{ total, byRisk, byType, thisWeek, lastWeek, insight, dbConnected }` |
+| `DELETE /api/history/:id` | `{ "deleted": 1 }`, or `404` if the scan is not hers |
+| `DELETE /api/history` | `{ "deleted": 23 }`, deletes all her history |
+
+Filters for `GET /api/history`: `riskLevel` (`high,medium`), `type` (`phone`), `from` / `to` (ISO dates, `to` includes the whole day), `page`, `limit` (max 50).
+
+Each scan has only `_id`, `riskLevel`, `findingTypes` and `createdAt`. In the statistics, `risky` means medium or high, and `byType` counts photos, not findings. Without a database the `GET` requests return empty results with `dbConnected: false`. Other storage problems give `503`.
+
+---
+
 ## `POST /api/advisor/explain`
 
 Returns privacy recommendations for detected finding types

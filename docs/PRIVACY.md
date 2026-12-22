@@ -93,6 +93,10 @@ See [ADVISOR.md](ADVISOR.md) for architecture, configuration and implementation 
 - With a database, each scan stores only `riskLevel` and the list of finding categories, plus generated ID and timestamps. No photos, boxes, recognized text, coordinates, device names, decoded codes or raw image-analysis provider replies are stored in scan summaries.
 - The separate advisor cache stores reusable recommendation content as described in the Privacy Advisor section above.
 
+- **Scan history is off by default.** When the user turns on "Save my scan history", new scan summaries also store a random anonymous ID created in her browser. It is not linked to a name, email or account. The history page uses it to show and delete only her own scans.
+- **History and settings share this ID.** Someone with access to the database could therefore link a user's saved settings to her scan history. Neither contains her name or email. Turning on history is a separate choice: saving settings never turns it on, and that choice is kept only in the browser.
+- The ID works like a key: anyone who has it can read or delete that history. It stays in the browser's `localStorage`, so clearing browser data makes the old history unreachable from the app.
+- Turning history off stops saving the ID with new scans. Older scans stay until she deletes them on the history page.
 - `GET /api/scans` returns `[]` until a trusted signed-in user exists. It never lists anonymous summaries.
 
 ## Downloaded photo
