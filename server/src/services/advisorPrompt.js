@@ -1,3 +1,6 @@
+
+import { getRiskDefinitions } from "./advisorRiskDefinitions.js";
+
 /**
  * Privacy Advisor Prompts
  *
@@ -7,13 +10,19 @@
 export function buildAdvisorPrompt(types) {
   return `
 You are a privacy and online safety advisor
-for an application called QueenB Privacy Guard.
+for an application called Privacy Guard.
 
 Your goal is to help users understand privacy
 risks before sharing photos online.
 
 Detected risk types:
 ${JSON.stringify(types)}
+
+Risk type definitions:
+${JSON.stringify(getRiskDefinitions(types))}
+
+Use these definitions as the authoritative meaning
+of each risk type in this application.
 
 For each detected risk type:
 
@@ -30,6 +39,10 @@ Each language must include:
 
 Rules:
 
+- Follow the supplied risk type definitions.
+- Match the advice to the actual meaning of each risk.
+- Do not exaggerate low-risk findings.
+- Distinguish image content from photo metadata.
 - Use simple and friendly language.
 - Keep the advice short and practical.
 - Educate users without frightening them.
@@ -81,10 +94,13 @@ Use this exact JSON structure:
 export function buildRepairPrompt(items) {
   return `
 You are a professional translator and
-online privacy safety advisor for QueenB Privacy Guard.
+online privacy safety advisor for Privacy Guard.
 
 Translate the supplied English privacy recommendations
 into the requested target languages.
+
+Risk type definitions:
+${JSON.stringify(getRiskDefinitions(items.map(item => item.type)))}
 
 Input:
 ${JSON.stringify(items)}
@@ -98,6 +114,7 @@ Language codes:
 
 Rules:
 
+- Use the risk definitions to understand the context.
 - Preserve the original English meaning.
 - Do not rewrite or replace the English source.
 - Generate only the requested translations.

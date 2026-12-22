@@ -1,3 +1,4 @@
+
 const adviceData = {
   phone: {
     en: {
@@ -59,6 +60,27 @@ const adviceData = {
       explanation: "قد تكشف بيانات الموقع عن مكان التقاط الصورة.",
       recommendation: "احذف بيانات الموقع قبل المشاركة.",
       prevention: "عطّل حفظ الموقع عند عدم الحاجة إليه."
+    }
+  },
+
+  landmark: {
+    en: {
+      title: "Recognizable place",
+      explanation: "A recognizable landmark may reveal where the photo was taken.",
+      recommendation: "If you want to keep the location private, consider blurring or cropping out the landmark.",
+      prevention: "Check the background of photos for recognizable places before sharing."
+    },
+    he: {
+      title: "מקום שניתן לזהות",
+      explanation: "מקום מוכר בתמונה עשוי לחשוף היכן היא צולמה.",
+      recommendation: "אם חשוב לך לשמור על פרטיות המיקום, כדאי לשקול לטשטש את המקום המזוהה או להסיר אותו באמצעות חיתוך התמונה.",
+      prevention: "לפני שיתוף תמונות, כדאי לבדוק אם מופיעים ברקע מקומות שניתן לזהות."
+    },
+    ar: {
+      title: "مكان يمكن التعرف عليه",
+      explanation: "قد يكشف معلم معروف في الصورة عن مكان التقاطها.",
+      recommendation: "إذا كنت ترغب في الحفاظ على خصوصية الموقع، ففكر في تمويه المعلم أو إزالته بقص الصورة.",
+      prevention: "تحقق من خلفية الصور بحثًا عن أماكن يمكن التعرف عليها قبل مشاركتها."
     }
   }
 };
