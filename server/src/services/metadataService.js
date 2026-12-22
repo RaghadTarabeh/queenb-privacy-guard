@@ -32,16 +32,24 @@ export async function readMetadata(buffer) {
 // follows that chain from the first box until it finds "meta". Follow it the
 // same way first, and accept the file only if every step moves forward inside
 // the buffer and reaches "meta". Other formats are not affected.
+// Size 1 means a 64-bit size follows the kind, making a 16-byte header. A box
+// can never be smaller than its own header. Size 0 ("to the end of the file")
+// is rejected, as before.
 export function readableIsoBoxes(buffer) {
   if (buffer.length < 12 || buffer.toString("latin1", 4, 8) !== "ftyp") return true;
   let offset = 0;
   while (offset + 8 <= buffer.length) {
     let size = buffer.readUInt32BE(offset);
+    let header = 8;
     if (size === 1) {
-      if (offset + 16 > buffer.length) return false;
-      size = Number(buffer.readBigUInt64BE(offset + 8));
+      header = 16;
+      if (offset + header > buffer.length) return false;
+      // Compare as BigInt first: Number() would round sizes above 2^53.
+      const large = buffer.readBigUInt64BE(offset + 8);
+      if (large > BigInt(buffer.length - offset)) return false;
+      size = Number(large);
     }
-    if (size < 8 || offset + size > buffer.length) return false;
+    if (size < header || offset + size > buffer.length) return false;
     if (buffer.toString("latin1", offset + 4, offset + 8) === "meta") return true;
     offset += size;
   }

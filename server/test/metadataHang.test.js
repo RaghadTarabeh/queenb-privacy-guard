@@ -59,3 +59,73 @@ test("well-formed box chains and other formats still reach exifr", async () => {
   }
   assert.equal((await readInWorker(await base.clone().jpeg().toBuffer())).device, "SyntheticCam Test");
 });
+
+// Extended size (size field 1): the 64-bit size follows the kind, so the
+// header is 16 bytes and no extended box can be smaller than that.
+const largeBox = (size, kind, length = 16) => {
+  const out = Buffer.alloc(length);
+  out.writeUInt32BE(1, 0);
+  out.write(kind, 4, "latin1");
+  out.writeBigUInt64BE(BigInt(size), 8);
+  return out;
+};
+
+test("valid extended-size boxes are followed to meta", () => {
+  for (const size of [16, 24, 40]) {
+    assert.equal(readableIsoBoxes(heif(Buffer.concat([largeBox(size, "free", size), box(8, "meta")]))), true, `size ${size}`);
+  }
+  assert.equal(readableIsoBoxes(heif(largeBox(16, "meta"))), true);
+});
+
+test("extended-size boxes smaller than their 16-byte header are rejected", async () => {
+  for (let size = 8; size <= 15; size++) {
+    // A declared size of 12 would land inside this box's own 64-bit size field,
+    // which reads as a 12-byte box. Put "meta" right after so the bad step
+    // would otherwise be accepted.
+    const bytes = heif(Buffer.concat([largeBox(size, "free"), Buffer.from("meta", "latin1"), Buffer.alloc(28)]));
+    assert.equal(readableIsoBoxes(bytes), false, `extended size ${size}`);
+    assert.deepEqual(await readInWorker(bytes), { hasMetadata: false, gps: null, device: null, takenAt: null });
+  }
+  for (const size of [0, 1, 7]) {
+    assert.equal(readableIsoBoxes(heif(Buffer.concat([largeBox(size, "free"), box(8, "meta")]))), false, `extended size ${size}`);
+  }
+});
+
+test("truncated and oversized extended headers are rejected", () => {
+  assert.equal(readableIsoBoxes(heif(largeBox(16, "free").subarray(0, 15))), false);
+  assert.equal(readableIsoBoxes(heif(largeBox(16, "meta").subarray(0, 15))), false);
+  for (const size of [17n, 2n ** 32n, 2n ** 53n + 1n, 2n ** 64n - 1n]) {
+    const head = largeBox(16, "free");
+    head.writeBigUInt64BE(size, 8);
+    assert.equal(readableIsoBoxes(heif(Buffer.concat([head, box(8, "meta")]))), false, `size ${size}`);
+  }
+});
+
+test("random box chains always finish and only accept steps inside the file", () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  const kinds = ["free", "meta", "mdat", "skip"];
+  for (let i = 0; i < 3000; i++) {
+    const parts = [];
+    for (let n = 1 + Math.floor(random() * 4); n > 0; n--) {
+      const kind = kinds[Math.floor(random() * kinds.length)];
+      const pick = random();
+      if (pick < 0.3) parts.push(largeBox(Math.floor(random() * 48), kind, 16 + Math.floor(random() * 16)));
+      else if (pick < 0.4) parts.push(largeBox(16, kind).subarray(0, 8 + Math.floor(random() * 8)));
+      else parts.push(box(Math.floor(random() * 48), kind, 8 + Math.floor(random() * 24)));
+    }
+    const bytes = heif(Buffer.concat(parts));
+    const accepted = readableIsoBoxes(bytes);
+    assert.equal(typeof accepted, "boolean");
+    if (!accepted) continue;
+    // Walk the same chain independently: every header must fit its box.
+    let offset = 0;
+    for (;;) {
+      let size = bytes.readUInt32BE(offset), header = 8;
+      if (size === 1) { size = Number(bytes.readBigUInt64BE(offset + 8)); header = 16; }
+      assert.ok(size >= header && offset + size <= bytes.length, `case ${i}`);
+      if (bytes.toString("latin1", offset + 4, offset + 8) === "meta") break;
+      offset += size;
+    }
+  }
+});
