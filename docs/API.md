@@ -81,11 +81,57 @@ Send one image, get back the privacy report.
 
 ---
 
-## `GET /api/scans`
-Last 20 scans (results only, never images). Returns `[]` when no database is connected.
+## History (results only, never images)
+
+Every history request must send the girl's anonymous ID in a header.
+The extension creates it once (`crypto.randomUUID()`) and keeps it in `chrome.storage.local`.
+
+| header | value | notes |
+|---|---|---|
+| `X-Client-Id` | e.g. `3f2b8c1e-9a4d-...` | 8 to 64 letters, numbers or `-`. Missing → `400` |
+| `X-Save-History` | `"true"` / `"false"` | only on `POST /api/scans`. History is **off by default** |
+
+`POST /api/scans` saves `{ clientId, riskLevel, findingTypes }` only when a database is connected,
+`X-Client-Id` is valid **and** `X-Save-History: true`. Only the finding **types** are saved, never the text.
+
+### `GET /api/scans`
+Her scans, newest first. Optional query params:
+
+| param | example | notes |
+|---|---|---|
+| `riskLevel` | `high,medium` | one or more, comma separated |
+| `type` | `phone` | scans that include this finding type |
+| `from` / `to` | `2026-12-01` | dates (ISO). `to` includes the whole day |
+| `page` / `limit` | `1` / `10` | `limit` max 50 |
 
 ```json
-[
-  { "_id": "6750f1...", "riskLevel": "high", "findingTypes": ["gps", "license_plate"], "createdAt": "..." }
-]
+{
+  "scans": [
+    { "_id": "6750f1...", "riskLevel": "high", "findingTypes": ["gps", "phone"], "createdAt": "..." }
+  ],
+  "page": 1, "limit": 10, "total": 23, "totalPages": 3, "dbConnected": true
+}
 ```
+
+### `GET /api/scans/stats`
+```json
+{
+  "total": 23,
+  "byRisk": { "safe": 8, "low": 4, "medium": 6, "high": 5 },
+  "byType": [ { "type": "gps", "count": 9 }, { "type": "phone", "count": 3 } ],
+  "thisWeek": { "total": 5, "risky": 1 },
+  "lastWeek": { "total": 7, "risky": 4 },
+  "insight": "This week you had fewer risky photos than last week (1 vs 4). Great job! 💪",
+  "dbConnected": true
+}
+```
+`risky` = medium or high. `insight` is `null` when there are no scans.
+
+### `GET /api/scans/:id`
+One of her scans (`404` if it doesn't exist or isn't hers).
+
+### `DELETE /api/scans/:id`
+Deletes one of her scans → `{ "deleted": 1 }` (`404` if not found or not hers).
+
+### `DELETE /api/scans`
+Deletes **all** her history → `{ "deleted": 23 }`.
