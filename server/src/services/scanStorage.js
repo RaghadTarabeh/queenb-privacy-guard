@@ -32,12 +32,14 @@ export function historySummary({ _id, riskLevel, findingTypes, createdAt }) {
   };
 }
 
-export async function saveSummary(report, Scan, isConnected, timeoutMs = 2500) {
+export async function saveSummary(report, Scan, isConnected, timeoutMs = 2500, clientId) {
   let timer;
   try {
     if (!isConnected()) return;
     const summary = scanSummary(report);
     if (!summary) return;
+    // Only set when she turned history on for this scan (see middleware/clientId.js).
+    if (clientId) summary.clientId = clientId;
     // Bound the response wait. A late database acknowledgement never mutates
     // the live report, and we don't retry a write of uncertain status.
     const deadline = new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); });

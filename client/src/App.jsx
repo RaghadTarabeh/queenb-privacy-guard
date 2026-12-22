@@ -10,6 +10,8 @@ import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.j
 import Advisor from "./components/Advisor.jsx";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
+import HistoryPage from "./components/HistoryPage.jsx";
+import PageTabs from "./components/PageTabs.jsx";
 
 export function createDetectedAreas(
   findings,
@@ -52,6 +54,7 @@ export default function App() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [tab, setTab] = useState("scan"); // "scan" or "history"
   const [areas, setAreas] = useState([]);
   const [history, setHistory] = useState([]);
   const [visionAvailable, setVisionAvailable] = useState(false);
@@ -174,7 +177,7 @@ export default function App() {
 
   return (
     <LanguageProvider>
-      <main className={report ? "app has-results" : "app"}>
+      <main className={tab === "history" ? "app is-history" : report ? "app has-results" : "app"}>
         <header className="app-header">
           <div className="app-header-title">
             <h1>🛡️ Privacy Guard</h1>
@@ -206,6 +209,11 @@ export default function App() {
             </span>
           </div>
         </header>
+
+        <PageTabs tab={tab} onChange={setTab} />
+
+        {/* Loads fresh data every time the tab opens */}
+        {tab === "history" && <HistoryPage />}
 
         {settings && (
           <SettingsPanel
