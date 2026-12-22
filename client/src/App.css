@@ -180,3 +180,46 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ai-consent span { display: flex; flex-direction: column; gap: 2px; }
 .ai-consent small { color: var(--muted); font-size: 12px; line-height: 1.4; }
 .ai-consent.disabled { opacity: 0.5; cursor: default; }
+
+/* Responsive privacy advisor layout */
+
+.scan-results-column {
+  min-width: 0;
+  display: contents;
+}
+
+@media (max-width: 767px) {
+  .app.has-results {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .app.has-results .scan-photo {
+    order: 1;
+  }
+
+  .app.has-results .advisor {
+    order: 2;
+  }
+}
+
+@media (min-width: 768px) {
+  .app.has-results > .scan-results-column {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    grid-column: 1;
+    grid-row: 3;
+    min-width: 0;
+  }
+
+  .app.has-results > .scan-photo {
+    grid-column: 2;
+    grid-row: 3;
+    margin-top: 0;
+  }
+
+  .scan-results-column > .advisor {
+    margin-top: 0;
+  }
+}

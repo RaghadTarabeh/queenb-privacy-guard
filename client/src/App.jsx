@@ -16,6 +16,7 @@ export function createDetectedAreas(
   level = DEFAULT_SETTINGS.defaultLevel,
   skipTypes = DEFAULT_SETTINGS.skipTypes,
 ) {
+  const normalizedSkipTypes = Array.isArray(skipTypes) ? skipTypes : DEFAULT_SETTINGS.skipTypes;
   return findings
     .filter((finding) => finding.box)
     .map((finding, index) => ({
@@ -25,18 +26,15 @@ export function createDetectedAreas(
       findingType: finding.type,
       source: "auto",
       level,
-      blurred: !skipTypes.includes(finding.type),
+      blurred: !normalizedSkipTypes.includes(finding.type),
     }));
 }
 
-export function updateAreaState(areas, history, nextAreas) {
-  return {
-    areas: nextAreas,
-    history: [...history, areas],
-  };
+export function pushAreaHistory(areas, history, nextAreas) {
+  return { areas: nextAreas, history: [...history, areas] };
 }
 
-export function undoAreaState(areas, history) {
+export function undoAreaHistory(areas, history) {
   if (!history.length) return { areas, history };
   return {
     areas: history[history.length - 1],
@@ -44,12 +42,9 @@ export function undoAreaState(areas, history) {
   };
 }
 
-export function clearAllAreaState(areas, history) {
+export function clearAllAreaHistory(areas, history) {
   if (!areas.length) return { areas, history };
-  return {
-    areas: [],
-    history: [...history, areas],
-  };
+  return { areas: [], history: [...history, areas] };
 }
 
 export default function App() {
@@ -160,21 +155,21 @@ export default function App() {
   }
 
   function updateAreas(nextAreas) {
-    const nextState = updateAreaState(areas, history, nextAreas);
-    setAreas(nextState.areas);
-    setHistory(nextState.history);
+    const next = pushAreaHistory(areas, history, nextAreas);
+    setHistory(next.history);
+    setAreas(next.areas);
   }
 
   function undo() {
-    const nextState = undoAreaState(areas, history);
-    setAreas(nextState.areas);
-    setHistory(nextState.history);
+    const next = undoAreaHistory(areas, history);
+    setAreas(next.areas);
+    setHistory(next.history);
   }
 
   function clearAll() {
-    const nextState = clearAllAreaState(areas, history);
-    setAreas(nextState.areas);
-    setHistory(nextState.history);
+    const next = clearAllAreaHistory(areas, history);
+    setAreas(next.areas);
+    setHistory(next.history);
   }
 
   return (
@@ -224,18 +219,26 @@ export default function App() {
 
         <ImageUploader
           onSelect={handleSelect}
-          disabled={loading}
+          disabled={loading || !settings}
           visionAvailable={visionAvailable}
           allowExternalAI={allowExternalAI}
           onAllowExternalAIChange={setAllowExternalAI}
         />
 
-        <RiskReport report={report} loading={loading} />
+               {!report && (
+          <RiskReport report={report} loading={loading} />
+        )}
 
         {error && <ScanStatus error={error} />}
 
         {report && (
           <>
+            <div className="scan-results-column">
+              <RiskReport report={report} loading={loading} />
+
+              <Advisor report={report} />
+            </div>
+
             <div className="scan-photo">
               <ImagePreview
                 imageUrl={imageUrl}
@@ -247,8 +250,6 @@ export default function App() {
                 canUndo={history.length > 0}
               />
             </div>
-
-            <Advisor report={report} />
           </>
         )}
       </main>

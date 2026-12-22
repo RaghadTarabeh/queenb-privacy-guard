@@ -1,0 +1,151 @@
+.advisor-support {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--advisor-border, #e8deee);
+}
+
+.advisor-support-summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 4px;
+  color: #74677d;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 8px;
+}
+
+.advisor-support-summary::-webkit-details-marker {
+  display: none;
+}
+
+.advisor-support-summary::marker {
+  content: "";
+}
+
+.advisor-support-summary:hover {
+  color: var(--advisor-purple-dark, #663388);
+  background: #faf7fc;
+}
+
+.advisor-support-summary:focus-visible,
+.advisor-support-link:focus-visible {
+  outline: 2px solid #8844aa;
+  outline-offset: 3px;
+}
+
+.advisor-support-icon {
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+
+.advisor-support-chevron {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  transition: transform 180ms ease;
+}
+
+.advisor-support[open] .advisor-support-chevron {
+  transform: rotate(180deg);
+}
+
+.advisor-support-content {
+  margin-top: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #f4eef9;
+  text-align: start;
+}
+
+.advisor .advisor-support-content h3 {
+  margin: 0 0 10px;
+  color: var(--advisor-purple-dark, #663388);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: start;
+}
+
+.advisor .advisor-support-content p {
+  margin: 0;
+  color: var(--advisor-text, #514957);
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.advisor-support-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 8px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--advisor-purple-dark, #663388);
+}
+
+.advisor-support-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.advisor-support-number svg {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+}
+
+.advisor-support-link-caption {
+  color: #74677d;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.advisor-support-link:hover {
+  background: #ece1f5;
+}
+
+.advisor-support-link:hover
+.advisor-support-link-caption {
+  color: #663388;
+}
+
+@media (max-width: 600px) {
+  .advisor-support-content {
+    padding: 12px;
+  }
+
+  .advisor-support-summary {
+    font-size: 12px;
+  }
+
+  .advisor .advisor-support-content p {
+    font-size: 13px;
+  }
+
+  .advisor-support-number {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .advisor-support-chevron {
+    transition: none;
+  }
+}

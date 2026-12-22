@@ -87,6 +87,9 @@ See [ADVISOR.md](ADVISOR.md) for architecture, configuration and implementation 
 
 - Without `MONGO_URI` the server runs without a database and stores nothing.
 
+- When MongoDB is connected, preferences are stored on the server and keyed by a random anonymous `clientId` generated in the browser. The ID is kept in that device's browser storage when available (otherwise only in memory for the page session), is not linked to a person, and preferences do not sync across devices.
+- Application preference data is limited to `clientId`, `defaultLevel`, `skipTypes`, and creation/update timestamps. Preference records never contain images, recognized text, or scan findings.
+
 - With a database, each scan stores only `riskLevel` and the list of finding categories, plus generated ID and timestamps. No photos, boxes, recognized text, coordinates, device names, decoded codes or raw image-analysis provider replies are stored in scan summaries.
 - The separate advisor cache stores reusable recommendation content as described in the Privacy Advisor section above.
 

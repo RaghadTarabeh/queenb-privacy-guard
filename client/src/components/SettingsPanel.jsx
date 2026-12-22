@@ -19,6 +19,7 @@ function copySettings(settings) {
 export default function SettingsPanel({ settings, isOpen, onSave, onClose, triggerRef }) {
   const panelRef = useRef(null);
   const wasOpenRef = useRef(false);
+  const savingRef = useRef(false);
   const [draft, setDraft] = useState(() => copySettings(settings));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -39,7 +40,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
     function handleKeyDown(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        onClose();
+        if (!savingRef.current) onClose();
         return;
       }
 
@@ -76,6 +77,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
   }, [isOpen, onClose, settings, triggerRef]);
 
   async function saveDraft() {
+    savingRef.current = true;
     setSaving(true);
     setSaveError("");
     try {
@@ -83,8 +85,13 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
     } catch {
       setSaveError("Couldn't save settings. Try again.");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
+  }
+
+  function closeIfNotSaving() {
+    if (!savingRef.current) onClose();
   }
 
   function toggleGroup(group, enabled) {
@@ -104,7 +111,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
         aria-label="Close settings"
         aria-hidden="true"
         tabIndex={-1}
-        onClick={onClose}
+        onClick={closeIfNotSaving}
       />
       <section
         ref={panelRef}
@@ -118,13 +125,19 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
       >
         <div className="settings-panel-heading">
           <h2>Settings</h2>
-          <button className="settings-close" type="button" aria-label="Close settings" onClick={onClose}>
+          <button
+            className="settings-close"
+            type="button"
+            aria-label="Close settings"
+            disabled={saving}
+            onClick={closeIfNotSaving}
+          >
             <span aria-hidden="true">×</span>
           </button>
         </div>
 
         <div className="settings-panel-body">
-          <fieldset className="settings-level">
+          <fieldset className="settings-level" disabled={saving}>
             <legend>Default blur level</legend>
             <div className="blur-popover-options" role="radiogroup" aria-label="Default blur level">
               {BLUR_LEVEL_OPTIONS.map(({ id, label }) => {
@@ -146,7 +159,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
             </div>
           </fieldset>
 
-          <fieldset className="settings-groups">
+          <fieldset className="settings-groups" disabled={saving}>
             <legend>Hide automatically</legend>
             {TYPE_GROUPS.map((group) => {
               const enabled = !group.types.every((type) => draft.skipTypes.includes(type));
@@ -165,7 +178,12 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
             })}
           </fieldset>
 
-          <button className="settings-reset" type="button" onClick={() => setDraft(copySettings(DEFAULT_SETTINGS))}>
+          <button
+            className="settings-reset"
+            type="button"
+            disabled={saving}
+            onClick={() => setDraft(copySettings(DEFAULT_SETTINGS))}
+          >
             Reset to defaults
           </button>
           {saveError && <p className="settings-save-error" role="alert">{saveError}</p>}
@@ -175,7 +193,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
           <button className="primary" type="button" disabled={saving} onClick={saveDraft}>
             Save
           </button>
-          <button className="secondary" type="button" disabled={saving} onClick={onClose}>
+          <button className="secondary" type="button" disabled={saving} onClick={closeIfNotSaving}>
             Cancel
           </button>
         </div>
