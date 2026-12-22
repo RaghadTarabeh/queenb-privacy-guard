@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getHistory, getStats, deleteScan, deleteAllScans } from "../api/historyApi.js";
-import { getSaveHistory, setSaveHistory } from "../utils/historyPreference.js";
-import { findingInfo, RISK_INFO } from "../utils/findingInfo.js";
+import { useLanguage } from "../context/LanguageContext.jsx";
+import { getSaveHistory, isSaveHistoryStored, setSaveHistory } from "../utils/historyPreference.js";
+import { findingIcon, RISK_ICONS } from "../utils/findingInfo.js";
+import { fill, formatDate, historyText, insightText, typeLabel } from "../utils/historyTranslations.js";
 import "./HistoryPage.css";
 
-const RISK_FILTERS = [
-  { value: "", label: "All" },
-  { value: "high", label: "🔴 High" },
-  { value: "medium", label: "🟡 Medium" },
-  { value: "low", label: "🔵 Low" },
-  { value: "safe", label: "🟢 Safe" },
+const RISK_FILTERS = ["", "high", "medium", "low", "safe"]; // "" = all
+const DATE_FILTERS = [
+  { value: "", label: "anyTime" },
+  { value: "7", label: "last7Days" },
+  { value: "30", label: "last30Days" },
 ];
 
-const DATE_FILTERS = [
-  { value: "", label: "Any time" },
-  { value: "7", label: "Last 7 days" },
-  { value: "30", label: "Last 30 days" },
-];
+function errorCode(err) {
+  return err?.code === "unreachable" ? "unreachable" : "unavailable";
+}
 
 function daysAgo(days) {
   if (!days) return "";
@@ -26,7 +25,12 @@ function daysAgo(days) {
 }
 
 export default function HistoryPage() {
+  // Only the words depend on the language, so switching it never reloads the data or the filters.
+  const { language } = useLanguage();
+  const text = historyText(language);
+
   const [saveHistory, setSaveHistoryState] = useState(getSaveHistory);
+  const [choiceStored, setChoiceStored] = useState(isSaveHistoryStored);
   const [stats, setStats] = useState(null);
   const [scans, setScans] = useState([]);
   const [page, setPage] = useState(1);
@@ -36,7 +40,7 @@ export default function HistoryPage() {
   const [type, setType] = useState("");
   const [period, setPeriod] = useState("");
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""); // an error code, translated when shown
   const latestLoad = useRef(0); // ignores slow answers for filters she already changed
 
   const filters = { riskLevel: risk, type, from: daysAgo(period) };
@@ -60,7 +64,7 @@ export default function HistoryPage() {
         setDbConnected(history.dbConnected !== false);
         if (newStats) setStats(newStats);
       } catch (err) {
-        if (id === latestLoad.current) setError(err.message);
+        if (id === latestLoad.current) setError(errorCode(err));
       } finally {
         if (id === latestLoad.current) setLoading(false);
       }
@@ -75,89 +79,82 @@ export default function HistoryPage() {
 
   function toggleHistory() {
     const on = !saveHistory;
-    setSaveHistory(on);
+    setChoiceStored(setSaveHistory(on));
     setSaveHistoryState(on);
   }
+
+  // Keep the switch right when she changes it, or clears the site's data, in another tab.
+  useEffect(() => {
+    const refresh = () => setSaveHistoryState(getSaveHistory());
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, []);
 
   async function handleDelete(id) {
     try {
       await deleteScan(id);
       load(1);
     } catch (err) {
-      setError(err.message);
+      setError(errorCode(err));
     }
   }
 
   async function handleDeleteAll() {
-    if (!window.confirm("Delete ALL your scan history? This can't be undone.")) return;
+    if (!window.confirm(text.confirmDeleteAll)) return;
     try {
       await deleteAllScans();
       load(1);
     } catch (err) {
-      setError(err.message);
+      setError(errorCode(err));
     }
   }
 
-  const topType = stats?.byType?.[0];
-
   return (
-    <section className="history">
+    <section className="history" aria-label={text.historyTab}>
       {/* History ON / OFF */}
       <label className="history-toggle">
         <input type="checkbox" checked={saveHistory} onChange={toggleHistory} />
-        <span>Save my scan history</span>
+        <span>{text.saveHistory}</span>
       </label>
-      <p className="history-hint">We save only the result (like "phone number found"), never your photo or the number itself. Turning this off keeps old scans until you delete them.</p>
-
-      {!dbConnected && <p className="status">History needs a database. Ask the team to add MONGO_URI to server/.env.</p>}
-      {error && <p className="status error">{error}</p>}
-
-      {/* Statistics */}
-      {stats && stats.total > 0 && (
-        <div className="stats">
-          <div className="stat">
-            <strong>{stats.total}</strong>
-            <span>photos checked</span>
-          </div>
-          <div className="stat">
-            <strong>{stats.byRisk.high}</strong>
-            <span>high risk</span>
-          </div>
-          <div className="stat">
-            <strong>{topType ? findingInfo(topType.type).icon : "–"}</strong>
-            <span>{topType ? `most found: ${findingInfo(topType.type).label}` : "nothing found yet"}</span>
-          </div>
-          {stats.insight && <p className="insight">{stats.insight}</p>}
-        </div>
+      <p className="history-hint">{text.privacy}</p>
+      {!choiceStored && (
+        <p className="status error" role="alert">{saveHistory ? text.notStoredOn : text.notStoredOff}</p>
       )}
+
+      {!dbConnected && <p className="status">{text.noDatabase}</p>}
+      {error && <p className="status error" role="alert">{text.errors[error]}</p>}
+
+      {stats && stats.total > 0 && <HistoryStats stats={stats} text={text} />}
 
       {/* Filters */}
       {(stats?.total > 0 || hasFilters) && (
         <div className="filters">
-          <div className="chips">
-            {RISK_FILTERS.map((f) => (
+          <div className="chips" role="group" aria-label={text.filterByRisk}>
+            {RISK_FILTERS.map((value) => (
               <button
-                key={f.value}
-                className={`chip ${risk === f.value ? "active" : ""}`}
-                onClick={() => setRisk(f.value)}
+                key={value}
+                type="button"
+                className={`chip ${risk === value ? "active" : ""}`}
+                aria-pressed={risk === value}
+                onClick={() => setRisk(value)}
               >
-                {f.label}
+                {value ? `${RISK_ICONS[value]} ${text.riskFilters[value]}` : text.all}
               </button>
             ))}
           </div>
           <div className="selects">
-            <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type of information">
-              <option value="">All types</option>
+            <select value={type} onChange={(e) => setType(e.target.value)} aria-label={text.filterByType}>
+              <option value="">{text.allTypes}</option>
               {(stats?.byType || []).map((t) => (
                 <option key={t.type} value={t.type}>
-                  {findingInfo(t.type).icon} {findingInfo(t.type).label} ({t.count})
+                  {findingIcon(t.type)} {typeLabel(text, t.type)} ({t.count})
                 </option>
               ))}
             </select>
-            <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label="Time">
+            <select value={period} onChange={(e) => setPeriod(e.target.value)} aria-label={text.filterByTime}>
               {DATE_FILTERS.map((f) => (
                 <option key={f.value} value={f.value}>
-                  {f.label}
+                  {text[f.label]}
                 </option>
               ))}
             </select>
@@ -166,58 +163,86 @@ export default function HistoryPage() {
       )}
 
       {/* The list */}
-      {loading && scans.length === 0 && <p className="status">Loading...</p>}
+      {loading && scans.length === 0 && <p className="status" role="status">{text.loading}</p>}
 
       {!loading && !error && scans.length === 0 && dbConnected && (
         <p className="empty">
-          {hasFilters
-            ? "No scans match these filters."
-            : saveHistory
-              ? "No scans yet. Scan a photo and it will show up here."
-              : "History is off. Turn it on to follow your progress."}
+          {hasFilters ? text.noMatches : saveHistory ? text.noScans : text.historyOff}
         </p>
       )}
 
-      <ul className="scan-list">
-        {scans.map((scan) => {
-          const riskInfo = RISK_INFO[scan.riskLevel] || RISK_INFO.safe;
-          const types = [...new Set(scan.findingTypes)];
-          return (
-            <li key={scan._id} className={`scan-card scan-${scan.riskLevel}`}>
-              <div className="scan-main">
-                <span className="scan-risk">
-                  {riskInfo.icon} {riskInfo.label}
-                </span>
-                <time dateTime={scan.createdAt}>{new Date(scan.createdAt).toLocaleString()}</time>
-                <div className="scan-types">
-                  {types.length === 0
-                    ? "Nothing personal found"
-                    : types.map((t) => (
-                        <span key={t} className="type-tag" title={findingInfo(t).label}>
-                          {findingInfo(t).icon} {findingInfo(t).label}
-                        </span>
-                      ))}
-                </div>
-              </div>
-              <button className="icon-button" onClick={() => handleDelete(scan._id)} aria-label="Delete this scan">
-                🗑️
-              </button>
-            </li>
-          );
-        })}
+      <ul className="scan-list" aria-label={text.scanList}>
+        {scans.map((scan) => (
+          <ScanCard key={scan._id} scan={scan} text={text} language={language} onDelete={handleDelete} />
+        ))}
       </ul>
 
       {page < totalPages && (
-        <button onClick={() => load(page + 1, true)} disabled={loading}>
-          {loading ? "Loading..." : "Show more"}
+        <button type="button" onClick={() => load(page + 1, true)} disabled={loading}>
+          {loading ? text.loading : text.showMore}
         </button>
       )}
 
       {stats?.total > 0 && (
-        <button className="danger" onClick={handleDeleteAll}>
-          Delete all my history
+        <button type="button" className="danger" onClick={handleDeleteAll}>
+          {text.deleteAll}
         </button>
       )}
     </section>
+  );
+}
+
+export function HistoryStats({ stats, text }) {
+  const topType = stats.byType?.[0]?.type;
+  const insight = insightText(text, stats);
+  return (
+    <div className="stats" role="group" aria-label={text.statistics}>
+      <div className="stat">
+        <strong>{stats.total}</strong>
+        <span>{text.photosChecked}</span>
+      </div>
+      <div className="stat">
+        <strong>{stats.byRisk.high}</strong>
+        <span>{text.highRiskPhotos}</span>
+      </div>
+      <div className="stat">
+        <strong aria-hidden="true">{topType ? findingIcon(topType) : "–"}</strong>
+        <span>{topType ? fill(text.mostFound, { type: typeLabel(text, topType) }) : text.nothingFoundYet}</span>
+      </div>
+      {insight && <p className="insight">{insight}</p>}
+    </div>
+  );
+}
+
+export function ScanCard({ scan, text, language, onDelete }) {
+  const risk = Object.hasOwn(RISK_ICONS, scan.riskLevel) ? scan.riskLevel : "safe";
+  const types = [...new Set(scan.findingTypes)];
+  const date = formatDate(scan.createdAt, language);
+  return (
+    <li className={`scan-card scan-${risk}`}>
+      <div className="scan-main">
+        <span className="scan-risk">
+          {RISK_ICONS[risk]} {text.risks[risk]}
+        </span>
+        <time dateTime={scan.createdAt}>{date}</time>
+        <div className="scan-types">
+          {types.length === 0
+            ? text.nothingPersonal
+            : types.map((t) => (
+                <span key={t} className="type-tag">
+                  {findingIcon(t)} {typeLabel(text, t)}
+                </span>
+              ))}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="icon-button"
+        onClick={() => onDelete(scan._id)}
+        aria-label={fill(text.deleteScan, { date })}
+      >
+        🗑️
+      </button>
+    </li>
   );
 }

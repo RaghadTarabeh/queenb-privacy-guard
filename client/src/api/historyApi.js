@@ -15,6 +15,15 @@ export function historyHeaders() {
   }
 }
 
+// The page shows the message for error.code in the app language.
+export class HistoryError extends Error {
+  constructor(code) {
+    super(code);
+    this.name = "HistoryError";
+    this.code = code; // "unreachable" or "unavailable"
+  }
+}
+
 async function request(path, options = {}) {
   let res;
   try {
@@ -23,11 +32,11 @@ async function request(path, options = {}) {
       headers: { "X-Anonymous-Client-ID": getAnonymousClientId() },
     });
   } catch {
-    throw new Error("Can't reach the server. Check your connection and try again.");
+    throw new HistoryError("unreachable");
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || !data) {
-    throw new Error("History is unavailable right now. Try again later.");
+    throw new HistoryError("unavailable");
   }
   return data;
 }

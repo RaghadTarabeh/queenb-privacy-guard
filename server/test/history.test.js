@@ -10,7 +10,7 @@ mock.module(new URL("../src/config/db.js", import.meta.url), { exports: { isDBCo
 const { default: historyRoutes } = await import("../src/routes/historyRoutes.js");
 const { readHistoryOwner } = await import("../src/middleware/clientId.js");
 const { saveSummary } = await import("../src/services/scanStorage.js");
-const { buildHistoryFilter, buildInsight } = await import("../src/services/historyService.js");
+const { buildHistoryFilter, buildInsight, chooseInsight, emptyStats } = await import("../src/services/historyService.js");
 
 const ID = "3f2b8c1e-9a4d-4e1b-8c2f-0a1b2c3d4e5f";
 const headers = { "X-Anonymous-Client-ID": ID };
@@ -110,4 +110,66 @@ test("one girl can never list or count another girl's scans", async t => {
 
   await call(t, `/stats?clientId=${OTHER}`);
   assert.deepEqual(aggregate.mock.calls[0].arguments[0][0], { $match: { clientId: ID } });
+});
+
+test("statistics include a key that the app can translate", () => {
+  const quiet = { total: 0, risky: 0 };
+  const stats = { total: 2, byType: [], thisWeek: quiet, lastWeek: quiet };
+  assert.equal(emptyStats().insightKey, null);
+  assert.equal(chooseInsight({ ...stats, total: 0 }), null);
+  assert.equal(buildInsight({ ...stats, total: 0 }), null);
+  assert.equal(chooseInsight({ ...stats, thisWeek: { total: 1, risky: 0 }, lastWeek: { total: 2, risky: 2 } }), "fewer_risky");
+  assert.equal(chooseInsight({ ...stats, byType: [{ type: "phone", count: 1 }] }), "tip_phone");
+  assert.equal(chooseInsight({ ...stats, byType: [{ type: "barcode", count: 1 }] }), "keep_going");
+  assert.equal(chooseInsight({ ...stats, byType: [{ type: "constructor", count: 1 }] }), "keep_going");
+  assert.match(buildInsight({ ...stats, byType: [{ type: "phone", count: 1 }] }), /Phone numbers/);
+});
+
+// ---- Browsers and proxies must never keep a copy of private history.
+test("every history answer says Cache-Control: no-store", async t => {
+  const app = express().use("/api/history", historyRoutes);
+  const server = app.listen(0);
+  t.after(() => server.close());
+  t.after(() => { connected = true; });
+  const base = `http://127.0.0.1:${server.address().port}/api/history`;
+  const check = async (name, status, path, options = {}) => {
+    const res = await fetch(base + path, { headers, ...options });
+    await res.arrayBuffer();
+    assert.equal(res.status, status, name);
+    assert.equal(res.headers.get("cache-control"), "no-store", name);
+  };
+  const id = "/" + String(new mongoose.Types.ObjectId());
+  const remove = { method: "DELETE" };
+
+  const query = { sort: () => query, skip: () => query, limit: () => query, select: () => query, lean: async () => [] };
+  const find = t.mock.method(Scan, "find", () => query);
+  t.mock.method(Scan, "countDocuments", async () => 0);
+  const aggregate = t.mock.method(Scan, "aggregate", async () => [{ byRisk: [], byType: [], thisWeek: [], lastWeek: [] }]);
+  const one = t.mock.method(Scan, "deleteOne", async () => ({ deletedCount: 1 }));
+  const all = t.mock.method(Scan, "deleteMany", async () => ({ deletedCount: 2 }));
+
+  await check("list", 200, "");
+  await check("stats", 200, "/stats");
+  await check("delete one", 200, id, remove);
+  await check("delete all", 200, "", remove);
+
+  one.mock.mockImplementation(async () => ({ deletedCount: 0 }));
+  await check("scan not found", 404, id, remove);
+
+  for (const [path, options] of [["", {}], ["/stats", {}], [id, remove], ["", remove]]) {
+    await check("no ID " + path, 400, path, { ...options, headers: {} });
+    await check("bad ID " + path, 400, path, { ...options, headers: { "X-Anonymous-Client-ID": "bad" } });
+  }
+
+  const broken = () => { throw Error("database failed"); };
+  for (const method of [find, aggregate, one, all]) method.mock.mockImplementation(broken);
+  for (const [path, options] of [["", {}], ["/stats", {}], [id, remove], ["", remove]]) {
+    await check("database error " + path, 503, path, options);
+  }
+
+  connected = false;
+  await check("offline list", 200, "");
+  await check("offline stats", 200, "/stats");
+  await check("offline delete one", 503, id, remove);
+  await check("offline delete all", 503, "", remove);
 });

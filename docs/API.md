@@ -259,13 +259,15 @@ A scan joins the history only when `POST /api/scans` also has `X-Save-History: t
 | Request | Response |
 | --- | --- |
 | `GET /api/history` | `{ scans, page, limit, total, totalPages, dbConnected }`, newest first |
-| `GET /api/history/stats` | `{ total, byRisk, byType, thisWeek, lastWeek, insight, dbConnected }` |
+| `GET /api/history/stats` | `{ total, byRisk, byType, thisWeek, lastWeek, insight, insightKey, dbConnected }` |
 | `DELETE /api/history/:id` | `{ "deleted": 1 }`, or `404` if the scan is not hers |
 | `DELETE /api/history` | `{ "deleted": 23 }`, deletes all her history |
 
 Filters for `GET /api/history`: `riskLevel` (`high,medium`), `type` (`phone`), `from` / `to` (ISO dates, `to` includes the whole day), `page`, `limit` (max 50).
 
-Each scan has only `_id`, `riskLevel`, `findingTypes` and `createdAt`. In the statistics, `risky` means medium or high, and `byType` counts photos, not findings. Without a database the `GET` requests return empty results with `dbConnected: false`. Other storage problems give `503`.
+Each scan has only `_id`, `riskLevel`, `findingTypes` and `createdAt`. In the statistics, `risky` means medium or high, and `byType` counts photos, not findings. `insightKey` names the friendly sentence (`fewer_risky`, `tip_<type>` or `keep_going`, or `null` with no scans) so the app can show it in English, Hebrew or Arabic. `insight` is the same sentence in English.
+
+Every answer, errors included, has `Cache-Control: no-store`. Without a database the `GET` requests return empty results with `dbConnected: false`. Other storage problems give `503`.
 
 ---
 

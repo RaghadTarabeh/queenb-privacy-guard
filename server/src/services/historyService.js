@@ -75,6 +75,7 @@ export function emptyStats() {
     thisWeek: { total: 0, risky: 0 },
     lastWeek: { total: 0, risky: 0 },
     insight: null,
+    insightKey: null,
   };
 }
 
@@ -117,6 +118,7 @@ export async function buildStats(clientId, now = new Date()) {
     thisWeek: result.thisWeek[0] || { total: 0, risky: 0 },
     lastWeek: result.lastWeek[0] || { total: 0, risky: 0 },
   };
+  stats.insightKey = chooseInsight(stats);
   stats.insight = buildInsight(stats);
   return stats;
 }
@@ -144,17 +146,27 @@ const TYPE_TIPS = {
   email: "Email addresses show up a lot in your screenshots. Crop them out before sharing.",
 };
 
-// A short, friendly sentence. Rule-based for now; the AI can write it later.
-export function buildInsight({ total, byType, thisWeek, lastWeek }) {
+// Chooses the friendly sentence with simple rules. The app translates it by this key
+// (see client/src/utils/historyTranslations.js): "fewer_risky", "tip_<type>" or "keep_going".
+export function chooseInsight({ total, byType, thisWeek, lastWeek }) {
   if (total === 0) return null;
 
   // Only praise her if she actually scanned something this week
-  if (thisWeek.total > 0 && lastWeek.risky > 0 && thisWeek.risky < lastWeek.risky) {
+  if (thisWeek.total > 0 && lastWeek.risky > 0 && thisWeek.risky < lastWeek.risky) return "fewer_risky";
+
+  const top = byType[0];
+  return top && Object.hasOwn(TYPE_TIPS, top.type) ? `tip_${top.type}` : "keep_going";
+}
+
+// The same sentence in English, for anyone who uses the API without translations.
+export function buildInsight(stats) {
+  const { total, byType, thisWeek, lastWeek } = stats;
+  const key = chooseInsight(stats);
+  if (!key) return null;
+  if (key === "fewer_risky") {
     return `This week you had fewer risky photos than last week (${thisWeek.risky} vs ${lastWeek.risky}). Great job! 💪`;
   }
 
-  const top = byType[0];
-  if (top && TYPE_TIPS[top.type]) return TYPE_TIPS[top.type];
-
+  if (key.startsWith("tip_")) return TYPE_TIPS[byType[0].type];
   return `You checked ${total} photo${total === 1 ? "" : "s"} before posting. Keep it up! 👑`;
 }

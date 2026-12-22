@@ -11,6 +11,7 @@ import Advisor from "./components/Advisor.jsx";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
 import HistoryPage from "./components/HistoryPage.jsx";
+import PageTabs from "./components/PageTabs.jsx";
 
 export function createDetectedAreas(
   findings,
@@ -209,14 +210,7 @@ export default function App() {
           </div>
         </header>
 
-        <nav className="tabs" aria-label="Pages">
-          <button type="button" className={tab === "scan" ? "active" : ""} aria-pressed={tab === "scan"} onClick={() => setTab("scan")}>
-            🔍 Scan
-          </button>
-          <button type="button" className={tab === "history" ? "active" : ""} aria-pressed={tab === "history"} onClick={() => setTab("history")}>
-            📊 My history
-          </button>
-        </nav>
+        <PageTabs tab={tab} onChange={setTab} />
 
         {/* Loads fresh data every time the tab opens */}
         {tab === "history" && <HistoryPage />}
