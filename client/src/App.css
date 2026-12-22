@@ -213,13 +213,13 @@ button:disabled { opacity: 0.5; cursor: default; }
     flex-direction: column;
     gap: 16px;
     grid-column: 1;
-    grid-row: 3;
+    grid-row: 4;
     min-width: 0;
   }
 
   .app.has-results > .scan-photo {
     grid-column: 2;
-    grid-row: 3;
+    grid-row: 4;
     margin-top: 0;
   }
 
