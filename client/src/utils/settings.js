@@ -1,7 +1,7 @@
 import { BLUR_LEVELS } from "./blur.js";
 
 export const DEFAULT_SETTINGS = {
-  defaultLevel: BLUR_LEVELS.SOLID,
+  defaultLevel: BLUR_LEVELS.STRONG,
   skipTypes: [],
 };
 

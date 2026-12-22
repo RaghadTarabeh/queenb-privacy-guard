@@ -11,7 +11,7 @@ import Advisor from "./components/Advisor.jsx";
 import { LanguageProvider } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
 
-function createDetectedAreas(
+export function createDetectedAreas(
   findings,
   level = DEFAULT_SETTINGS.defaultLevel,
   skipTypes = DEFAULT_SETTINGS.skipTypes,
@@ -27,6 +27,29 @@ function createDetectedAreas(
       level,
       blurred: !skipTypes.includes(finding.type),
     }));
+}
+
+export function updateAreaState(areas, history, nextAreas) {
+  return {
+    areas: nextAreas,
+    history: [...history, areas],
+  };
+}
+
+export function undoAreaState(areas, history) {
+  if (!history.length) return { areas, history };
+  return {
+    areas: history[history.length - 1],
+    history: history.slice(0, -1),
+  };
+}
+
+export function clearAllAreaState(areas, history) {
+  if (!areas.length) return { areas, history };
+  return {
+    areas: [],
+    history: [...history, areas],
+  };
 }
 
 export default function App() {
@@ -137,20 +160,21 @@ export default function App() {
   }
 
   function updateAreas(nextAreas) {
-    setHistory((prev) => [...prev, areas]);
-    setAreas(nextAreas);
+    const nextState = updateAreaState(areas, history, nextAreas);
+    setAreas(nextState.areas);
+    setHistory(nextState.history);
   }
 
   function undo() {
-    if (!history.length) return;
-    setAreas(history[history.length - 1]);
-    setHistory((prev) => prev.slice(0, -1));
+    const nextState = undoAreaState(areas, history);
+    setAreas(nextState.areas);
+    setHistory(nextState.history);
   }
 
   function clearAll() {
-    if (!areas.length) return;
-    setHistory((prev) => [...prev, areas]);
-    setAreas([]);
+    const nextState = clearAllAreaState(areas, history);
+    setAreas(nextState.areas);
+    setHistory(nextState.history);
   }
 
   return (

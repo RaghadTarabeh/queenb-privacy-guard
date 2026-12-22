@@ -132,7 +132,11 @@ header p { margin: 4px 0 14px; color: var(--muted); }
   background: transparent;
   cursor: pointer;
 }
-.box.is-marked { border-style: dashed; }
+.box.is-marked {
+  border: 2px dashed #fff;
+  background: transparent;
+  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000;
+}
 .box:focus-visible { z-index: 2; outline: 3px solid var(--focus); outline-offset: 2px; }
 
 .hint { min-height: 0.5em; font-size: 18px; line-height: 0.5; color: var(--muted); text-align: center; }
