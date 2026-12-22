@@ -2,7 +2,7 @@ import { BLUR_LEVELS } from "./blur.js";
 import { getSettings, putSettings } from "../api/scanApi.js";
 
 export const DEFAULT_SETTINGS = {
-  defaultLevel: BLUR_LEVELS.SOLID,
+  defaultLevel: BLUR_LEVELS.STRONG,
   skipTypes: [],
 };
 
