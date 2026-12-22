@@ -1,11 +1,33 @@
 import { readMetadata } from "../services/metadataService.js";
 import { analyzeImage } from "../services/aiService.js";
 import { buildReport } from "../services/riskService.js";
+import { maskText } from "../services/textRules.js";
 import Scan from "../models/Scan.js";
 import { isDBConnected } from "../config/db.js";
 import { historySummary, saveSummary } from "../services/scanStorage.js";
 import { isObjectIdOrHexString } from "mongoose";
 import sharp from "sharp";
+
+// A tiny PNG can describe a huge canvas. 31 KB at 16000x16000 (256 MP) took
+// 7.5 s and about 220 MiB more memory per scan, against 3.4 s for a 50 MP
+// photo. Phone photos that fit in 10 MB stay below this limit.
+export const MAX_PIXELS = 120_000_000;
+// HEVC brands of HEIC/HEIF files. The bundled image library cannot decode them.
+const HEVC_BRANDS = new Set(["heic", "heix", "heim", "heis", "hevc", "hevx", "hevm", "hevs"]);
+
+// Keep detector internals and EXIF values out of the response, including
+// extra properties attached to a box. Labels and tips come from risk rules.
+function publicFinding({ type, source, severity, label, tip, box, confidence, demo, text }) {
+  const finding = { type, source, severity, label, tip };
+  if (box) {
+    const { x, y, width, height } = box;
+    if ([x, y, width, height].every(Number.isFinite)) finding.box = { x, y, width, height };
+  }
+  if (Number.isFinite(confidence)) finding.confidence = confidence;
+  if (demo === true) finding.demo = true;
+  if (typeof text === "string") finding.text = maskText(type);
+  return finding;
+}
 
 export async function createScan(req, res, next) {
   try {
@@ -14,9 +36,14 @@ export async function createScan(req, res, next) {
     }
 
     const buffer = req.file.buffer;
+    // Read only the header. Damaged files continue to the decode check below.
+    if (await pixelCount(buffer) > MAX_PIXELS) {
+      return res.status(400).json({ error: "The image is too large to check." });
+    }
 
     // 1. Hidden data inside the file (GPS, device, date)
-    const metadata = await readMetadata(buffer);
+    const file = await readMetadata(buffer);
+    const metadata = { hasMetadata: file.hasMetadata === true || !!(file.gps || file.device || file.takenAt) };
     if (res.destroyed) return;
 
     // 2. Things that can be SEEN in the image (AI)
@@ -33,7 +60,18 @@ export async function createScan(req, res, next) {
     }
 
     // 3. Combine everything into one report with a risk level
-    const report = buildReport({ metadata, aiFindings });
+    const result = buildReport({
+      metadata: { ...metadata, gps: !!file.gps, device: !!file.device }, aiFindings,
+    });
+    const report = { riskLevel: result.riskLevel, findings: result.findings.map(publicFinding), metadata };
+    // History has no coverage fields. Never save an incomplete empty check as safe.
+    if (allowExternalAI && metadata.coverage.vision !== "ok" && !report.findings.length) {
+      report.riskLevel = "low";
+      report.findings.push({
+        type: "other", source: "image", severity: "low", label: "Incomplete scan",
+        tip: "Review the photo before sharing. The online check could not be completed.",
+      });
+    }
 
     // 4. Optional anonymous category summary. No request data or owner supplied by the client.
     const scanId = await saveSummary(report, Scan, isDBConnected);
@@ -49,7 +87,8 @@ export async function createScan(req, res, next) {
         // whether the upload itself decodes. A valid image keeps the server error.
         (!err?.status && req.file && await undecodable(req.file.buffer))) {
       if (res.destroyed) return;
-      return res.status(400).json({ error: "The image could not be decoded." });
+      const error = isHevc(req.file.buffer) ? "HEIC photos are not supported." : "The image could not be decoded.";
+      return res.status(400).json({ error });
     }
     next(err);
   }
@@ -77,4 +116,23 @@ export async function getScanHistory(req, res) {
   } catch {
     res.json([]);
   }
+}
+
+async function pixelCount(buffer) {
+  try {
+    const { width, height } = await sharp(buffer, { limitInputPixels: false }).metadata();
+    return width * height || 0;
+  } catch {
+    return 0;
+  }
+}
+
+// ISO base media header: size, "ftyp", major brand, version, compatible brands.
+function isHevc(buffer) {
+  if (buffer.length < 16 || buffer.toString("latin1", 4, 8) !== "ftyp") return false;
+  const end = Math.min(buffer.readUInt32BE(0), buffer.length);
+  for (let i = 8; i + 4 <= end; i += i === 8 ? 8 : 4) {
+    if (HEVC_BRANDS.has(buffer.toString("latin1", i, i + 4))) return true;
+  }
+  return false;
 }

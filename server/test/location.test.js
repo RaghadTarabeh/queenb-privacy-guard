@@ -5,6 +5,7 @@ import { buildReport } from "../src/services/riskService.js";
 import { iou } from "../src/services/geometry.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 process.env.OPENAI_API_KEY = "mock-only";
 process.env.OPENAI_BASE_URL = "http://127.0.0.1:1/v1";
@@ -99,5 +100,27 @@ test("independent synthetic location OCR and EXIF orientation", () => {
     { encoding: "utf8", timeout: 120000 });
   console.log(run.stdout);
   assert.equal(run.status, 0);
-  assert.match(run.stdout, /tp: 1[23], fp: 0/);
+  // Read the JSON summary line instead of the formatted object, which carries
+  // ANSI color codes when FORCE_COLOR is set by the terminal or CI.
+  const line = run.stdout.split(/\r?\n/).findLast(l => l.startsWith("LOCATION_EVAL_RESULT "));
+  assert.ok(line, "location eval printed no result line");
+  const { tp, fp } = JSON.parse(line.slice("LOCATION_EVAL_RESULT ".length));
+  assert.ok(tp === 12 || tp === 13, `tp: ${tp}`);
+  assert.equal(fp, 0);
+  // The original check, on the same output without color codes.
+  assert.match(stripVTControlCharacters(run.stdout), /tp: 1[23], fp: 0/);
+});
+
+test("location eval summary is read the same with colors forced or disabled", () => {
+  // Same parsing as above, on a colored and a plain copy of one summary.
+  const summary = { tp: 13, fp: 0, fn: 0, meanIoU: 0.9 };
+  for (const env of [{ FORCE_COLOR: "1" }, { FORCE_COLOR: "0" }, { NO_COLOR: "1" }]) {
+    const run = spawnSync(process.execPath, ["-e",
+      `console.log(${JSON.stringify(summary)}); console.log("LOCATION_EVAL_RESULT " + JSON.stringify(${JSON.stringify(summary)}))`],
+      { encoding: "utf8", env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env } });
+    const line = run.stdout.split(/\r?\n/).findLast(l => l.startsWith("LOCATION_EVAL_RESULT "));
+    assert.deepEqual(JSON.parse(line.slice("LOCATION_EVAL_RESULT ".length)), summary, JSON.stringify(env));
+    assert.match(stripVTControlCharacters(run.stdout), /tp: 1[23], fp: 0/, JSON.stringify(env));
+    if (env.FORCE_COLOR === "1") assert.match(run.stdout, /\x1b\[/, "colors were not forced");
+  }
 });

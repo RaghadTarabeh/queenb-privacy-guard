@@ -1,7 +1,8 @@
 import { BLUR_LEVELS } from "./blur.js";
+import { getSettings, putSettings } from "../api/scanApi.js";
 
 export const DEFAULT_SETTINGS = {
-  defaultLevel: BLUR_LEVELS.SOLID,
+  defaultLevel: BLUR_LEVELS.STRONG,
   skipTypes: [],
 };
 
@@ -16,15 +17,7 @@ export const TYPE_GROUPS = [
   { id: "screens", label: "Screens", types: ["screen"] },
 ];
 
-const STORAGE_KEY = "settings";
 const VALID_LEVELS = Object.values(BLUR_LEVELS);
-
-function getStorage() {
-  if (typeof chrome !== "undefined" && chrome?.storage?.local) {
-    return { type: "chrome", storage: chrome.storage.local };
-  }
-  return { type: "local", storage: localStorage };
-}
 
 export function normalizeSettings(settings) {
   if (!settings || typeof settings !== "object" || Array.isArray(settings)) {
@@ -46,12 +39,7 @@ export function normalizeSettings(settings) {
 
 export async function loadSettings() {
   try {
-    const { type, storage } = getStorage();
-    const stored = type === "chrome"
-      ? (await storage.get(STORAGE_KEY))[STORAGE_KEY]
-      : JSON.parse(storage.getItem(STORAGE_KEY) || "null");
-    if (stored === null) return { ...DEFAULT_SETTINGS };
-    return normalizeSettings(stored);
+    return normalizeSettings(await getSettings());
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -63,12 +51,5 @@ export async function saveSettings(settings) {
       settings.skipTypes.some((type) => typeof type !== "string")) {
     throw new Error("Invalid settings");
   }
-
-  const { type, storage } = getStorage();
-  if (type === "chrome") {
-    await storage.set({ [STORAGE_KEY]: normalized });
-  } else {
-    storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-  }
-  return normalized;
+  return normalizeSettings(await putSettings(normalized));
 }

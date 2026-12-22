@@ -20,9 +20,9 @@ export async function setup({ realLocal = false, port = 0, detectors = {}, provi
     coverage: { face: "ok", person: "ok" }, reply: async () => completed([]),
   };
   class FakeClient {
-    responses = { create: async () => {
+    responses = { create: async request => {
       state.calls++;
-      return state.reply();
+      return state.reply(request);
     } };
   }
   mock.module("openai", { exports: { default: FakeClient } });
@@ -42,10 +42,13 @@ export async function setup({ realLocal = false, port = 0, detectors = {}, provi
   }) });
   const app = express();
   app.use(express.json());
-  const { isVisionEnabled } = await import("../../src/services/visionService.js");
-  app.get("/api/health", (_, res) => res.json({ status: "ok", visionAvailable: isVisionEnabled() }));
+  const { visionReady } = await import("../../src/services/readiness.js");
+  app.get("/api/health", (_, res) => res.json({ status: "ok", visionAvailable: visionReady() }));
   app.use("/api/scans", (await import("../../src/routes/scanRoutes.js")).default);
-  app.use((await import("../../src/middleware/errorHandler.js")).errorHandler);
+  const { errorHandler, notFound } = await import("../../src/middleware/errorHandler.js");
+  // Same order as index.js.
+  app.use("/api", notFound);
+  app.use(errorHandler);
   const server = app.listen(port, "127.0.0.1");
   await once(server, "listening");
   const origin = "http://127.0.0.1:" + server.address().port;

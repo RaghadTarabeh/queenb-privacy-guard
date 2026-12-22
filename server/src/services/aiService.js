@@ -22,6 +22,11 @@ import { visionAnalyze } from "./visionService.js";
 const PROVIDER = process.env.AI_PROVIDER || "mock";
 let activeScans = 0;
 
+// Only the real scan provider runs Vision. Demo scans never send a request.
+export function providerSupportsVision() {
+  return PROVIDER === "tesseract";
+}
+
 export async function analyzeImage(buffer, mimeType, allowExternalAI = false, coverage = {}) {
   switch (PROVIDER) {
     case "mock":

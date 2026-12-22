@@ -125,7 +125,9 @@ export default memo(function RiskReport({ report, loading = false }) {
   const { findings = [], riskLevel, metadata } = report ?? {};
   const coverage = metadata?.peopleDetection;
   const peopleIncomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
-    findings.some(f => isWarning(f) || (typeof f.tip === "string" && f.tip.includes(coverageNotice)));
+    // The people warning always carries this notice. An online-check warning
+    // uses the same hidden label, so the label alone says nothing about people.
+    findings.some(f => typeof f.tip === "string" && f.tip.includes(coverageNotice));
   const vision = metadata?.coverage?.vision;
   // An older server may omit coverage. Never confirm a requested check by default.
   const visionIncomplete = (report?.visionRequested === true || vision != null) && vision !== "ok";

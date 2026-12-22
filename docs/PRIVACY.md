@@ -1,6 +1,6 @@
 # Privacy and data protection
 
-This page describes how a photo moves through QueenB Privacy Guard and what the app keeps. It reflects the code on `raghad/text-detection`. Field details are in [API.md](API.md).
+This page describes how a photo moves through Privacy Guard and what the app keeps. It reflects the code on `raghad/text-detection`. Field details are in [API.md](API.md).
 
 ## Photo lifecycle
 
@@ -21,15 +21,18 @@ Memory is released by the JavaScript runtime. The app does not keep references t
 
 - Text and barcode findings contain a category, label, tip, confidence and box. They do not contain the recognized text, the decoded code contents, partial masks or link hostnames.
 - Barcode and QR contents are decoded inside a worker thread to classify the code. The contents are not returned, logged or stored. The category itself can reveal what kind of information the code holds, for example `email` or `boarding_pass`.
-- `metadata.gps` (rounded to 5 decimals), `metadata.device` and `metadata.takenAt` are returned so the app can warn about them. GPS and device findings repeat these values in `value`. They come from the user's own photo and are not stored.
+- The scanner uses EXIF locally. The API returns a metadata presence flag and category warnings. It omits coordinates, device details, capture time and raw finding values. Only the four numeric region fields pass through each box.
+- Scan and History routes request `no-store` from HTTP caches. The active page still holds the report in memory.
 - Error responses contain one fixed message. Stack traces, file paths and provider errors are not returned.
 
 ## Online AI check
 
-- It runs only when `VISION_ENABLED=true`, an `OPENAI_API_KEY` is set and the request contains exactly one `allowExternalAI=true` field. Consent is not reused for the next photo, and the checkbox resets after each photo.
+- It runs only when `AI_PROVIDER=tesseract`, `VISION_ENABLED=true`, an `OPENAI_API_KEY` is set and the request contains exactly one `allowExternalAI=true` field. Consent is not reused for the next photo, and the checkbox resets after each photo.
 - The server sends an oriented, resized JPEG re-encoded without the original EXIF metadata. Visible information in the pixels, including readable codes, is still sent. Decoded barcode contents are not sent separately.
 - The request uses `store: false`. This does not mean the provider keeps nothing. See the provider's own data policy.
-- If the check is disabled, unavailable or fails, the report marks the scan as incomplete. Provider errors are not logged or returned.
+- If a requested check is unavailable or fails, the report marks it incomplete. An otherwise empty report gets a low-severity warning so the summary cannot indicate a safe scan. Provider errors are not returned by the app.
+- With `VISION_DIAGNOSTICS=true`, a failure prints one fixed diagnostic code on the server console, such as `vision_auth`. It is off by default, so the console does not show when someone used the online check. The provider's message, the key, the request and the photo are never logged. See [service diagnostics](API.md#service-diagnostics).
+- This check is separate from the Privacy Advisor. The Advisor never receives the photo and does not use this consent.
 
 ## Privacy Advisor
 
@@ -86,11 +89,22 @@ See [ADVISOR.md](ADVISOR.md) for architecture, configuration and implementation 
 ## Storage and history
 
 - Without `MONGO_URI` the server runs without a database and stores nothing.
+- If the database cannot be reached, scans continue without storage. The console prints only a fixed code, such as `db_timeout`, never the URI, host, IP address or credentials.
+
+- When MongoDB is connected, preferences are stored on the server and keyed by a random anonymous `clientId` generated in the browser. The ID is kept in that device's browser storage when available (otherwise only in memory for the page session), is not linked to a person, and preferences do not sync across devices.
+- Application preference data is limited to `clientId`, `defaultLevel`, `skipTypes`, and creation/update timestamps. Preference records never contain images, recognized text, or scan findings.
 
 - With a database, each scan stores only `riskLevel` and the list of finding categories, plus generated ID and timestamps. No photos, boxes, recognized text, coordinates, device names, decoded codes or raw image-analysis provider replies are stored in scan summaries.
 - The separate advisor cache stores reusable recommendation content as described in the Privacy Advisor section above.
 
 - `GET /api/scans` returns `[]` until a trusted signed-in user exists. It never lists anonymous summaries.
+- Categories and timestamps can still be sensitive. This route has no automatic summary expiry. A disconnected client can prevent a new write, but cannot undo a write or provider request already in progress.
+
+## Browser state and verification scope
+
+The settings helper persists the blur level and skipped categories under `settings` in extension local storage when available, otherwise in localStorage. No scan image or report is written there by the app. The reviewed scan path has no sessionStorage or IndexedDB writes. Clear all removes blur areas and allows undo. The photo and report remain available, and downloading at that point can expose all visible information. A failed upload can retain its preview URL until replacement or page disposal.
+
+The Windows review used synthetic uploads, an isolated Chrome profile and mocked provider and database calls. Run `node --experimental-test-module-mocks --test test/scan-storage.test.js test/visionCoverage.test.js test/vision-privacy.test.js` from `server` to repeat the API checks. These tests do not establish provider retention, deployed proxy logging, database backups, browser memory erasure or what a user does with a downloaded copy.
 
 ## Downloaded photo
 
@@ -112,4 +126,4 @@ Blur hides information from a casual viewer. It is not a guaranteed redaction:
 
 - Detection is not complete. A clean report does not prove that a photo contains no personal information.
 - The local people models are not in Git. Without them, people checks report `missing` and the scan is shown as incomplete.
-- Development logs contain only the HTTP status of failed requests and fixed messages. Library warnings, such as OCR resolution warnings, can appear in the console without image content.
+- Development logs contain only the HTTP status of failed requests, fixed messages and fixed diagnostic codes. Library warnings, such as OCR resolution warnings, can appear in the console without image content.

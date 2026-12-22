@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../context/LanguageContext.jsx";
-import { drawWithBlur, downloadCanvas } from "../utils/blur.js";
+import { BLUR_LEVELS, drawWithBlur, downloadCanvas } from "../utils/blur.js";
 import { uiTranslations } from "../utils/uiTranslations.js";
 import BlurPopover from "./BlurPopover.jsx";
 
@@ -152,9 +152,10 @@ export default function ImagePreview({
 
   function removeArea() {
     if (!openArea) return;
-    onAreasChange(areas.filter((area) => area.id !== openArea.id));
-    activeTriggerRef.current = null;
-    setOpenAreaId(null);
+    onAreasChange(areas.map((area) => (
+      area.id === openArea.id ? { ...area, blurred: false } : area
+    )));
+    closePopover(true);
   }
 
   return (
@@ -195,7 +196,9 @@ export default function ImagePreview({
               height: `${area.box.height * 100}%`,
             }}
             type="button"
-            aria-label={`${area.type}: ${area.blurred === false ? "marked but not blurred" : `${area.level} blur`}. Click to change.`}
+            aria-label={(area.blurred === false ? t.areaNotBlurred : t.areaBlurred)
+              .replace("{type}", area.type)
+              .replace("{level}", t.blurLevels[area.level] ?? t.blurLevels[BLUR_LEVELS.SOLID])}
             aria-controls="blur-popover"
             aria-expanded={openAreaId === area.id}
             onClick={(event) => {

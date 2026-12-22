@@ -177,7 +177,7 @@ export default function App() {
       <main className={report ? "app has-results" : "app"}>
         <header className="app-header">
           <div className="app-header-title">
-            <h1>👑 QueenB Privacy Guard</h1>
+            <h1>🛡️ Privacy Guard</h1>
             <p>Check your photo before you post it</p>
           </div>
 
@@ -219,18 +219,26 @@ export default function App() {
 
         <ImageUploader
           onSelect={handleSelect}
-          disabled={loading}
+          disabled={loading || !settings}
           visionAvailable={visionAvailable}
           allowExternalAI={allowExternalAI}
           onAllowExternalAIChange={setAllowExternalAI}
         />
 
-        <RiskReport report={report} loading={loading} />
+               {!report && (
+          <RiskReport report={report} loading={loading} />
+        )}
 
         {error && <ScanStatus error={error} />}
 
         {report && (
           <>
+            <div className="scan-results-column">
+              <RiskReport report={report} loading={loading} />
+
+              <Advisor report={report} />
+            </div>
+
             <div className="scan-photo">
               <ImagePreview
                 imageUrl={imageUrl}
@@ -242,8 +250,6 @@ export default function App() {
                 canUndo={history.length > 0}
               />
             </div>
-
-            <Advisor report={report} />
           </>
         )}
       </main>
