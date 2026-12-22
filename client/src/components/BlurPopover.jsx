@@ -1,15 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { BLUR_LEVEL_OPTIONS } from "../utils/blur.js";
+import { uiTranslations } from "../utils/uiTranslations.js";
 import "./BlurPopover.css";
 
 const NAV_KEYS = ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"];
 const EDGE_MARGIN = 8;
 
-function getNextLevelIndex(currentIndex, key) {
+function getNextLevelIndex(currentIndex, key, direction) {
   const len = BLUR_LEVEL_OPTIONS.length;
   if (key === "Home") return 0;
   if (key === "End") return len - 1;
-  const delta = key === "ArrowLeft" || key === "ArrowUp" ? -1 : 1;
+  const horizontalDelta = direction === "rtl"
+    ? (key === "ArrowLeft" ? 1 : -1)
+    : (key === "ArrowLeft" ? -1 : 1);
+  const delta = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : horizontalDelta;
   return (currentIndex + delta + len) % len;
 }
 
@@ -32,6 +37,8 @@ function getPopoverPosition(container, popover, box) {
 }
 
 export default function BlurPopover({ area, containerRef, onSelect, onRemove, onClose }) {
+  const { language, direction } = useLanguage();
+  const t = uiTranslations[language];
   const popoverRef = useRef(null);
   const [position, setPosition] = useState(null);
 
@@ -60,7 +67,7 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
 
       if (!popoverRef.current?.contains(event.target) || !NAV_KEYS.includes(event.key)) return;
       const currentIndex = BLUR_LEVEL_OPTIONS.findIndex(({ id }) => id === area.level);
-      const nextIndex = getNextLevelIndex(currentIndex, event.key);
+      const nextIndex = getNextLevelIndex(currentIndex, event.key, direction);
       event.preventDefault();
       onSelect(BLUR_LEVEL_OPTIONS[nextIndex].id);
     }
@@ -71,7 +78,7 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
       document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [area.level, onClose, onSelect]);
+  }, [area.level, direction, onClose, onSelect]);
 
   useEffect(() => {
     popoverRef.current?.querySelector('[aria-checked="true"]')?.focus();
@@ -84,10 +91,10 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
       className="blur-popover"
       style={position ? { left: `${position.left}%`, top: `${position.top}%`, transform: "none" } : undefined}
       role="dialog"
-      aria-label="Blur options"
+      aria-label={t.blurOptions}
     >
-      <div className="blur-popover-options" role="radiogroup" aria-label="Blur level">
-        {BLUR_LEVEL_OPTIONS.map(({ id: level, label }) => {
+      <div className="blur-popover-options" role="radiogroup" aria-label={t.blurLevel}>
+        {BLUR_LEVEL_OPTIONS.map(({ id: level }) => {
           const checked = area.level === level;
           return (
             <button
@@ -99,7 +106,7 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
               tabIndex={checked ? 0 : -1}
               onClick={() => onSelect(level)}
             >
-              {label}
+              {t.blurLevels[level]}
             </button>
           );
         })}
@@ -107,7 +114,7 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
 
       <button className="blur-popover-remove" type="button" onClick={onRemove}>
         <span aria-hidden="true">🗑</span>
-        Don't blur
+        {t.dontBlur}
       </button>
     </div>
   );

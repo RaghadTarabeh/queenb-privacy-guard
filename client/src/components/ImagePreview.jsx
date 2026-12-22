@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { BLUR_LEVELS, drawWithBlur, downloadCanvas } from "../utils/blur.js";
+import { uiTranslations } from "../utils/uiTranslations.js";
 import BlurPopover from "./BlurPopover.jsx";
 
 const MIN_DRAG_SIZE = 0.01;
@@ -21,17 +23,20 @@ function getDragBox(start, end) {
   };
 }
 
-function createManualArea(box, id) {
+function createManualArea(box, id, level) {
   return {
     id,
     box,
     type: "Manual area",
     source: "manual",
-    level: BLUR_LEVELS.SOLID,
+    level,
+    blurred: true,
   };
 }
 
-export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, canUndo }) {
+export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, canUndo, defaultLevel }) {
+  const { language } = useLanguage();
+  const t = uiTranslations[language];
   const imgRef = useRef(null);
   const canvasRef = useRef(null);
   const canvasWrapRef = useRef(null);
@@ -64,7 +69,7 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
 
     if (box.width <= MIN_DRAG_SIZE || box.height <= MIN_DRAG_SIZE) return;
 
-    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`);
+    const newArea = createManualArea(box, `manual-${manualIdRef.current++}`, defaultLevel);
     activeTriggerRef.current = null;
     onAreasChange([...areas, newArea]);
     setOpenAreaId(newArea.id);
@@ -79,8 +84,10 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
 
   function selectLevel(level) {
     if (!openArea) return;
-    if (openArea.level !== level) {
-      onAreasChange(areas.map((area) => (area.id === openArea.id ? { ...area, level } : area)));
+    if (openArea.level !== level || openArea.blurred === false) {
+      onAreasChange(areas.map((area) => (
+        area.id === openArea.id ? { ...area, level, blurred: true } : area
+      )));
     }
     closePopover(true);
   }
@@ -114,7 +121,9 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
               height: `${area.box.height * 100}%`,
             }}
             type="button"
-            aria-label={`${area.type}: ${area.level} blur. Click to change.`}
+            aria-label={(area.blurred === false ? t.areaNotBlurred : t.areaBlurred)
+              .replace("{type}", area.type)
+              .replace("{level}", t.blurLevels[area.level] ?? t.blurLevels[BLUR_LEVELS.SOLID])}
             aria-controls="blur-popover"
             aria-expanded={openAreaId === area.id}
             onClick={(event) => {
@@ -135,14 +144,14 @@ export default function ImagePreview({ imageUrl, areas, onAreasChange, onUndo, c
         )}
       </div>
 
-      <p className="hint">Click a frame to choose its blur level. Drag on the photo to add an area.</p>
+      <p className="hint">{t.hint}</p>
 
       <div className="actions">
         <button type="button" onClick={onUndo} disabled={!canUndo}>
-          Undo
+          {t.undo}
         </button>
         <button type="button" className="primary" onClick={() => downloadCanvas(canvasRef.current)}>
-          Download safe photo
+          {t.downloadSafePhoto}
         </button>
       </div>
     </div>
