@@ -1,21 +1,63 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getSettings, putSettings, ScanError } from "../api/scanApi.js";
 import { DEFAULT_SETTINGS, loadSettings, normalizeSettings, saveSettings } from "./settings.js";
 
-function createLocalStorage(initial = {}) {
-  const values = new Map(Object.entries(initial));
-  return {
-    getItem: vi.fn((key) => values.has(key) ? values.get(key) : null),
-    setItem: vi.fn((key, value) => values.set(key, value)),
-  };
-}
-
 beforeEach(() => {
-  delete globalThis.chrome;
+  vi.stubGlobal("fetch", vi.fn());
 });
 
 afterEach(() => {
-  delete globalThis.localStorage;
-  delete globalThis.chrome;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function mockRequestUntilAborted() {
+  let requestSignal;
+  fetch.mockImplementation((_url, { signal }) => {
+    requestSignal = signal;
+    return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => {
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      }, { once: true });
+    });
+  });
+  return () => requestSignal;
+}
+
+describe("anonymous client ID", () => {
+  it("reuses the ID when localStorage throws and never calls Math.random", async () => {
+    const storage = {
+      getItem: vi.fn(() => { throw new Error("localStorage unavailable"); }),
+      setItem: vi.fn(() => { throw new Error("localStorage unavailable"); }),
+    };
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("crypto", { randomUUID: vi.fn(() => "stable-client-id") });
+
+    const random = vi.spyOn(Math, "random").mockImplementation(() => {
+      throw new Error("Math.random must not be used");
+    });
+
+    try {
+      await vi.resetModules();
+      const api = await import("../api/scanApi.js");
+      fetch.mockResolvedValue({
+        ok: true,
+        json: vi.fn(async () => DEFAULT_SETTINGS),
+      });
+
+      await api.getSettings();
+      await api.putSettings(DEFAULT_SETTINGS);
+
+      const clientIds = fetch.mock.calls.map(([, options]) =>
+        options.headers["X-Anonymous-Client-ID"]);
+      expect(clientIds).toEqual(["stable-client-id", "stable-client-id"]);
+      expect(storage.getItem).toHaveBeenCalledOnce();
+      expect(storage.setItem).toHaveBeenCalledOnce();
+      expect(random).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+    }
+  });
 });
 
 describe("normalizeSettings", () => {
@@ -47,42 +89,59 @@ describe("normalizeSettings", () => {
 });
 
 describe("loadSettings", () => {
-  it("returns defaults when local storage is missing", async () => {
-    globalThis.localStorage = createLocalStorage();
+  it("returns defaults when the settings endpoint is unavailable", async () => {
+    fetch.mockResolvedValue({ ok: false });
     await expect(loadSettings()).resolves.toEqual(DEFAULT_SETTINGS);
   });
 
-  it("returns defaults for corrupt JSON", async () => {
-    globalThis.localStorage = createLocalStorage({ settings: "{bad json" });
+  it("sends the anonymous client id header", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => DEFAULT_SETTINGS),
+    });
+
+    await loadSettings();
+    expect(fetch.mock.calls[0][1]).toEqual({
+      headers: {
+        "X-Anonymous-Client-ID": expect.any(String),
+      },
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("returns defaults for an invalid JSON response", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => { throw new Error("invalid JSON"); }),
+    });
     await expect(loadSettings()).resolves.toEqual(DEFAULT_SETTINGS);
   });
 
-  it("loads and normalizes valid stored settings", async () => {
-    globalThis.localStorage = createLocalStorage({
-      settings: JSON.stringify({
+  it("loads and normalizes valid server settings", async () => {
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => ({
         defaultLevel: "strong",
         skipTypes: ["phone"],
         unknown: "ignored",
-      }),
+      })),
     });
     await expect(loadSettings()).resolves.toEqual({
       defaultLevel: "strong",
       skipTypes: ["phone"],
     });
   });
-
-  it("returns defaults for missing Chrome storage", async () => {
-    globalThis.chrome = {
-      storage: { local: { get: vi.fn(async () => ({})) } },
-    };
-    await expect(loadSettings()).resolves.toEqual(DEFAULT_SETTINGS);
-  });
 });
 
 describe("saveSettings", () => {
   it("saves normalized settings", async () => {
-    const storage = createLocalStorage();
-    globalThis.localStorage = storage;
+    fetch.mockResolvedValue({
+      ok: true,
+      json: vi.fn(async () => ({
+        defaultLevel: "light",
+        skipTypes: ["screen"],
+      })),
+    });
 
     await expect(saveSettings({
       defaultLevel: "light",
@@ -91,24 +150,66 @@ describe("saveSettings", () => {
       defaultLevel: "light",
       skipTypes: ["screen"],
     });
-    expect(storage.setItem).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0][1]).toMatchObject({
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Anonymous-Client-ID": expect.any(String),
+      },
+    });
   });
 
   it("does not write invalid skipTypes", async () => {
-    const storage = createLocalStorage();
-    globalThis.localStorage = storage;
-
     await expect(saveSettings({ defaultLevel: "strong", skipTypes: "face" }))
       .rejects.toThrow("Invalid settings");
-    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("rejects when local storage cannot be written", async () => {
-    globalThis.localStorage = {
-      setItem: vi.fn(() => { throw new Error("storage unavailable"); }),
-    };
+  it("rejects when the settings endpoint cannot be written", async () => {
+    fetch.mockResolvedValue({ ok: false });
 
     await expect(saveSettings({ defaultLevel: "strong", skipTypes: [] }))
-      .rejects.toThrow("storage unavailable");
+      .rejects.toThrow("Can't save settings.");
+  });
+});
+
+describe("settings request timeouts", () => {
+  it("aborts a settings read and reports a timeout ScanError", async () => {
+    vi.useFakeTimers();
+    const getRequestSignal = mockRequestUntilAborted();
+
+    const result = getSettings().catch((caught) => caught);
+    await vi.advanceTimersByTimeAsync(5000);
+    const error = await result;
+
+    expect(getRequestSignal().aborted).toBe(true);
+    expect(error).toBeInstanceOf(ScanError);
+    expect(error.message).toBe("Loading settings timed out. Using the default settings.");
+  });
+
+  it("uses defaults when a settings read times out", async () => {
+    vi.useFakeTimers();
+    const getRequestSignal = mockRequestUntilAborted();
+
+    const pending = loadSettings();
+    await vi.advanceTimersByTimeAsync(5000);
+
+    await expect(pending).resolves.toEqual(DEFAULT_SETTINGS);
+    expect(getRequestSignal().aborted).toBe(true);
+  });
+
+  it("aborts a settings save and reports the failed save", async () => {
+    vi.useFakeTimers();
+    const getRequestSignal = mockRequestUntilAborted();
+
+    const result = putSettings({ defaultLevel: "strong", skipTypes: [] })
+      .catch((caught) => caught);
+    await vi.advanceTimersByTimeAsync(5000);
+    const error = await result;
+
+    expect(getRequestSignal().aborted).toBe(true);
+    expect(error).toBeInstanceOf(ScanError);
+    expect(error.message).toBe("Can't save settings.");
   });
 });

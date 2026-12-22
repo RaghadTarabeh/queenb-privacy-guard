@@ -7,6 +7,7 @@ import scanRoutes from "./routes/scanRoutes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { isVisionEnabled } from "./services/visionService.js";
 import advisorRoutes from "./routes/advisorRoutes.js";
+import settingsRoutes from "./routes/settingsRoutes.js";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -27,6 +28,7 @@ app.get("/api/health", (req, res) => {
 
 app.use("/api/scans", scanRoutes);
 app.use("/api/advisor", advisorRoutes);
+app.use("/api/settings", settingsRoutes);
 
 // Must be last: catches every error from the routes above
 app.use(errorHandler);
