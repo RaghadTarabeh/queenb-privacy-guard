@@ -1,4 +1,3 @@
-
 export const advisorTranslations = {
   en: {
     title: "Privacy Advisor",
@@ -17,6 +16,12 @@ export const advisorTranslations = {
     high: "High",
     medium: "Medium",
     low: "Low",
+
+    supportTitle: "Need help staying safe online?",
+    supportHeading: "There is someone you can turn to",
+    supportText: "If something online makes you uncomfortable, you can talk to someone you trust or contact hotline 105, which helps protect children and teens online in Israel.",
+    supportNumber: "Hotline 105",
+    supportLink: "Information and contact options on the official website",
   },
 
   he: {
@@ -36,6 +41,12 @@ export const advisorTranslations = {
     high: "גבוהה",
     medium: "בינונית",
     low: "נמוכה",
+
+    supportTitle: "צריכים עזרה בנושא בטיחות ברשת?",
+    supportHeading: "יש למי לפנות",
+    supportText: "אם משהו ברשת גורם לכם להרגיש לא בנוח, אפשר לשתף אדם שאתם סומכים עליו או לפנות למוקד 105 להגנה על ילדים ובני נוער ברשת בישראל.",
+    supportNumber: "מוקד 105",
+    supportLink: "מידע ודרכי פנייה באתר הרשמי",
   },
 
   ar: {
@@ -55,5 +66,11 @@ export const advisorTranslations = {
     high: "مرتفعة",
     medium: "متوسطة",
     low: "منخفضة",
+
+    supportTitle: "هل تحتاج إلى مساعدة بشأن الأمان على الإنترنت؟",
+    supportHeading: "هناك من يمكنك اللجوء إليه",
+    supportText: "إذا شعرت بعدم الارتياح بسبب شيء على الإنترنت، يمكنك التحدث مع شخص تثق به أو التواصل مع مركز 105 لحماية الأطفال والمراهقين على الإنترنت في إسرائيل.",
+    supportNumber: "مركز 105",
+    supportLink: "معلومات وطرق التواصل عبر الموقع الرسمي",
   },
 };

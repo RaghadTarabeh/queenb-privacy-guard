@@ -3,6 +3,7 @@ import { useLanguage } from "../context/LanguageContext.jsx";
 import { advisorTranslations } from "../utils/advisorTranslations.js";
 import { getAdvisorAdvice } from "../api/advisorApi.js";
 import "./Advisor.css";
+import SupportCard from "./SupportCard.jsx";
 
 const coverageNotice =
   "Some checks for faces or people were unavailable. Review the photo before sharing.";
@@ -350,6 +351,7 @@ export default function Advisor({ report }) {
           })}
         </div>
       )}
+      <SupportCard t={t} />
     </section>
   );
 }
