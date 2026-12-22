@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { BLUR_LEVEL_OPTIONS } from "../utils/blur.js";
+import { uiTranslations } from "../utils/uiTranslations.js";
 import "./BlurPopover.css";
 
 const NAV_KEYS = ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"];
@@ -32,6 +34,8 @@ function getPopoverPosition(container, popover, box) {
 }
 
 export default function BlurPopover({ area, containerRef, onSelect, onRemove, onClose }) {
+  const { language } = useLanguage();
+  const t = uiTranslations[language];
   const popoverRef = useRef(null);
   const [position, setPosition] = useState(null);
 
@@ -84,10 +88,10 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
       className="blur-popover"
       style={position ? { left: `${position.left}%`, top: `${position.top}%`, transform: "none" } : undefined}
       role="dialog"
-      aria-label="Blur options"
+      aria-label={t.blurOptions}
     >
-      <div className="blur-popover-options" role="radiogroup" aria-label="Blur level">
-        {BLUR_LEVEL_OPTIONS.map(({ id: level, label }) => {
+      <div className="blur-popover-options" role="radiogroup" aria-label={t.blurLevel}>
+        {BLUR_LEVEL_OPTIONS.map(({ id: level }) => {
           const checked = area.level === level;
           return (
             <button
@@ -99,7 +103,7 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
               tabIndex={checked ? 0 : -1}
               onClick={() => onSelect(level)}
             >
-              {label}
+              {t.blurLevels[level]}
             </button>
           );
         })}
@@ -107,7 +111,7 @@ export default function BlurPopover({ area, containerRef, onSelect, onRemove, on
 
       <button className="blur-popover-remove" type="button" onClick={onRemove}>
         <span aria-hidden="true">🗑</span>
-        Don't blur
+        {t.dontBlur}
       </button>
     </div>
   );
