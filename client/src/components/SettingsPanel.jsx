@@ -1,9 +1,21 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useLanguage } from "../context/LanguageContext.jsx";
 import { BLUR_LEVEL_OPTIONS } from "../utils/blur.js";
 import { DEFAULT_SETTINGS, TYPE_GROUPS } from "../utils/settings.js";
+import { uiTranslations } from "../utils/uiTranslations.js";
 import "./SettingsPanel.css";
 
 const LEVEL_KEYS = ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End"];
+const GROUP_TRANSLATION_KEYS = {
+  "contact-details": "contactDetails",
+  location: "location",
+  "ids-documents": "idsDocuments",
+  "faces-people": "facesPeople",
+  codes: "codes",
+  school: "school",
+  vehicle: "vehicle",
+  screens: "screens",
+};
 
 function getNextLevelIndex(currentIndex, key, length) {
   if (key === "Home") return 0;
@@ -17,6 +29,8 @@ function copySettings(settings) {
 }
 
 export default function SettingsPanel({ settings, isOpen, onSave, onClose, triggerRef }) {
+  const { language } = useLanguage();
+  const t = uiTranslations[language];
   const panelRef = useRef(null);
   const wasOpenRef = useRef(false);
   const savingRef = useRef(false);
@@ -83,7 +97,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
     try {
       await onSave(copySettings(draft));
     } catch {
-      setSaveError("Couldn't save settings. Try again.");
+      setSaveError(t.settingsSaveError);
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -108,7 +122,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
       <button
         className={`settings-overlay${isOpen ? " is-open" : ""}`}
         type="button"
-        aria-label="Close settings"
+        aria-label={t.closeSettings}
         aria-hidden="true"
         tabIndex={-1}
         onClick={closeIfNotSaving}
@@ -118,17 +132,17 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
         id="settings-panel"
         className={`settings-panel${isOpen ? " is-open" : ""}`}
         role="dialog"
-        aria-label="Settings"
+        aria-label={t.settings}
         aria-modal="true"
         aria-hidden={!isOpen}
         inert={!isOpen ? "" : undefined}
       >
         <div className="settings-panel-heading">
-          <h2>Settings</h2>
+          <h2>{t.settings}</h2>
           <button
             className="settings-close"
             type="button"
-            aria-label="Close settings"
+            aria-label={t.closeSettings}
             disabled={saving}
             onClick={closeIfNotSaving}
           >
@@ -138,9 +152,9 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
 
         <div className="settings-panel-body">
           <fieldset className="settings-level" disabled={saving}>
-            <legend>Default blur level</legend>
-            <div className="blur-popover-options" role="radiogroup" aria-label="Default blur level">
-              {BLUR_LEVEL_OPTIONS.map(({ id, label }) => {
+            <legend>{t.defaultBlurLevel}</legend>
+            <div className="blur-popover-options" role="radiogroup" aria-label={t.defaultBlurLevel}>
+              {BLUR_LEVEL_OPTIONS.map(({ id }) => {
                 const checked = draft.defaultLevel === id;
                 return (
                   <button
@@ -152,7 +166,7 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
                     tabIndex={checked ? 0 : -1}
                     onClick={() => setDraft({ ...draft, defaultLevel: id })}
                   >
-                    {label}
+                    {t.blurLevels[id]}
                   </button>
                 );
               })}
@@ -160,12 +174,12 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
           </fieldset>
 
           <fieldset className="settings-groups" disabled={saving}>
-            <legend>Hide automatically</legend>
+            <legend>{t.hideAutomatically}</legend>
             {TYPE_GROUPS.map((group) => {
               const enabled = !group.types.every((type) => draft.skipTypes.includes(type));
               return (
                 <label className="settings-toggle" key={group.id}>
-                  <span>{group.label}</span>
+                  <span>{t.groups[GROUP_TRANSLATION_KEYS[group.id]]}</span>
                   <input
                     type="checkbox"
                     role="switch"
@@ -184,17 +198,17 @@ export default function SettingsPanel({ settings, isOpen, onSave, onClose, trigg
             disabled={saving}
             onClick={() => setDraft(copySettings(DEFAULT_SETTINGS))}
           >
-            Reset to defaults
+            {t.resetToDefaults}
           </button>
           {saveError && <p className="settings-save-error" role="alert">{saveError}</p>}
         </div>
 
         <div className="settings-panel-footer">
           <button className="primary" type="button" disabled={saving} onClick={saveDraft}>
-            Save
+            {t.save}
           </button>
           <button className="secondary" type="button" disabled={saving} onClick={closeIfNotSaving}>
-            Cancel
+            {t.cancel}
           </button>
         </div>
       </section>
