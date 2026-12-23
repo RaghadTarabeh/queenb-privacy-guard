@@ -2,7 +2,7 @@ import { scanImage } from "../api/scanApi.js";
 import { extractVideoFrames } from "./videoFrames.js";
 
 function failureMessage(error) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return message || "Frame scan failed.";
 }
 
@@ -12,7 +12,7 @@ export function groupVideoFindings(frameResults) {
   const activeGroups = new Map();
 
   for (const result of frameResults) {
-    if (result.error != null) {
+    if (Object.hasOwn(result, "error")) {
       failures.push({ timestamp: result.timestamp, error: failureMessage(result.error) });
       activeGroups.clear();
       continue;
@@ -53,7 +53,7 @@ export async function scanVideo(file, { signal, onProgress } = {}) {
     frames = await extractVideoFrames(file, { signal });
   } catch (error) {
     if (signal?.aborted) {
-      return { findings: [], failures: [], cancelled: true };
+      return { findings: [], failures: [], successfulFrameCount: 0, cancelled: true };
     }
     throw error;
   }
@@ -82,5 +82,9 @@ export async function scanVideo(file, { signal, onProgress } = {}) {
     onProgress?.({ phase: "scanning", completed: index + 1, total: frames.length });
   }
 
-  return { ...groupVideoFindings(frameResults), cancelled };
+  return {
+    ...groupVideoFindings(frameResults),
+    successfulFrameCount: frameResults.filter((result) => !Object.hasOwn(result, "error")).length,
+    cancelled,
+  };
 }

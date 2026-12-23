@@ -285,6 +285,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .video-finding.selected { border-color: var(--focus); background: var(--purple-light); }
 .video-failures { margin-block-start: var(--space-3); }
 .video-failures ul { list-style: disc; padding-inline-start: 1.25em; }
+.video-failure-detail { display: block; overflow-wrap: anywhere; }
 
 /* Responsive privacy advisor layout */
 

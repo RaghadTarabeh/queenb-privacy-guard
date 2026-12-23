@@ -87,6 +87,7 @@ describe("scanVideo", () => {
         frames: [{ timestamp: 1, boxes: [{ x: 0, y: 0, width: 0.2, height: 0.2 }] }],
       }],
       failures: [{ timestamp: 0, error: "Scanner unavailable" }],
+      successfulFrameCount: 1,
       cancelled: false,
     });
     expect(scanImage).toHaveBeenNthCalledWith(1, firstBlob, { allowExternalAI: false, saveHistory: false });
@@ -117,8 +118,23 @@ describe("scanVideo", () => {
         frames: [{ timestamp: 0, boxes: [{ x: 0, y: 0, width: 0.5, height: 0.5 }] }],
       }],
       failures: [],
+      successfulFrameCount: 1,
       cancelled: true,
     });
     expect(scanImage).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports when no frame scan succeeded", async () => {
+    extractVideoFrames.mockResolvedValue([
+      { timestamp: 0, blob: new Blob(["frame"], { type: "image/jpeg" }) },
+    ]);
+    scanImage.mockRejectedValue(new Error("File too large"));
+
+    await expect(scanVideo(new Blob(["video"]))).resolves.toMatchObject({
+      findings: [],
+      failures: [{ timestamp: 0, error: "File too large" }],
+      successfulFrameCount: 0,
+      cancelled: false,
+    });
   });
 });

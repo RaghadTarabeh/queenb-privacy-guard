@@ -160,7 +160,9 @@ export default function VideoScanner({ disabled = false }) {
           {result && (
             <section className="video-findings" aria-label={t.results}>
               {result.cancelled && <p role="status">{t.cancelled}</p>}
-              {!result.findings.length && <p>{t.none}</p>}
+              {!result.findings.length && !result.cancelled && (
+                <p>{result.successfulFrameCount === 0 ? t.couldNotCheck : t.none}</p>
+              )}
               {result.findings.length > 0 && (
                 <ul>
                   {result.findings.map((finding, index) => (
@@ -194,6 +196,7 @@ export default function VideoScanner({ disabled = false }) {
                     {result.failures.map((failure, index) => (
                       <li key={`${failure.timestamp}-${index}`}>
                         {fill(t.frameFailure, { timestamp: failure.timestamp })}
+                        <small className="video-failure-detail">{failure.error}</small>
                       </li>
                     ))}
                   </ul>
