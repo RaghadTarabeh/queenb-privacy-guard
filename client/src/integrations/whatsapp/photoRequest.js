@@ -1,12 +1,25 @@
 export const WHATSAPP_ORIGIN = "https://web.whatsapp.com";
 
 // Accepts the one photo sent by content.js. Everything else is ignored.
-export function readPhotoRequest(event) {
+// The message must come from WhatsApp Web and from the page that holds the panel: another
+// tab or frame can have the same origin.
+export function readPhotoRequest(event, expectedParent) {
+  if (!expectedParent || event.source !== expectedParent) return null;
   if (event.origin !== WHATSAPP_ORIGIN || event.data?.type !== "privacy-guard-photo") return null;
   const { file } = event.data;
   const port = event.ports?.[0];
   if (!(file instanceof Blob) || !file.type.startsWith("image/") || !port) return null;
   return { file, port };
+}
+
+// Calls onPhoto once. A refused message changes nothing: the panel keeps waiting.
+export function waitForPhoto(onPhoto, view = window) {
+  view.addEventListener("message", function onMessage(event) {
+    const request = readPhotoRequest(event, view.parent);
+    if (!request) return;
+    view.removeEventListener("message", onMessage);
+    onPhoto(request);
+  });
 }
 
 const AUTO_CHECK_KEY = "whatsapp-auto-check";

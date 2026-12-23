@@ -9,8 +9,10 @@ const content = read("whatsapp/content.js");
 
 const photo = { name: "a.jpg", type: "image/jpeg" };
 
+class FakeDataTransfer { files = []; items = { add: (file) => this.files.push(file) }; }
+
 // Loads content.js with a small fake page.
-function load(id = "extension") {
+function load(id = "extension", { lang = "en", DataTransfer = FakeDataTransfer } = {}) {
   const page = { listeners: {}, elements: [], timers: [], panel: null };
   const element = (tag) => {
     const handlers = {};
@@ -25,11 +27,10 @@ function load(id = "extension") {
     return node;
   };
   class MessageChannel { port1 = page.port = { close() {} }; port2 = {}; }
-  class DataTransfer { files = []; items = { add: (file) => this.files.push(file) }; }
   class File { constructor(name) { this.name = name; this.type = "image/jpeg"; } }
   vm.runInNewContext(content, {
     window: { addEventListener: (type, handler, capture) => { page.listeners[type] = { handler, capture }; } },
-    document: { createElement: element, documentElement: { lang: "en", append() {} } },
+    document: { createElement: element, documentElement: { lang, append() {} } },
     chrome: { runtime: { id, getURL: (path) => `chrome-extension://id/${path}` } },
     Event: class { constructor(type) { this.type = type; } },
     MessageChannel, DataTransfer, File, URL: Object.assign(function () { return { origin: "x" }; }, { createObjectURL: () => "blob:x", revokeObjectURL() {} }),
@@ -37,6 +38,8 @@ function load(id = "extension") {
   });
   page.File = File;
   page.button = (label) => page.elements.findLast((node) => node.tag === "button" && node.textContent === label);
+  page.panels = () => page.elements.filter((node) => node.tag === "dialog").length;
+  page.download = () => page.elements.findLast((node) => node.tag === "a")?.download;
   page.text = () => page.elements.findLast((node) => node.tag === "p")?.textContent;
   return page;
 }
@@ -125,6 +128,100 @@ test("an updated extension also asks before it attaches anything", () => {
   assert.match(page.text(), /Refresh this page/);
   page.button("Cancel").press();
   assert.deepEqual(seen, []);
+});
+
+const other = { name: "b.jpg", type: "image/jpeg" };
+const useOriginal = () => ({ action: "original" });
+const useProtected = (page) => ({ action: "protected", file: new page.File("protected-photo.jpg") });
+
+// Opens the review for one photo, then makes the choice with a handover that can't work.
+async function failHandover(page, choice, breakIt = (input) => { input.isConnected = false; }) {
+  const chosen = choose(page, [photo]);
+  breakIt(chosen.input);
+  page.port.onmessage({ data: choice(page) });
+  await settled();
+  return chosen;
+}
+
+for (const [name, choice, file] of [["original", useOriginal], ["protected", useProtected, "protected-photo.jpg"]]) {
+  test(`after a closed attachment (${name} photo), every next photo is still reviewed`, async () => {
+    const page = load();
+    const { seen } = await failHandover(page, choice);
+    assert.deepEqual(seen, []);
+    assert.match(page.text(), /could not be attached/);
+    assert.equal(page.download(), file);
+    // Another photo, the same photo, and one more: none reaches WhatsApp without a review.
+    for (const [index, next] of [other, photo, other].entries()) {
+      assert.deepEqual(choose(page, [next]).seen, []);
+      assert.equal(page.panels(), index + 2);
+      page.port.onmessage({ data: { action: "cancel" } });
+      await settled();
+    }
+  });
+
+  test(`an error while handing over the ${name} photo is reported and skips no review`, async () => {
+    const failures = [
+      [class { constructor() { throw new Error("DataTransfer"); } }, () => {}],
+      [FakeDataTransfer, (input) => Object.defineProperty(input, "files", { get: () => [], set(files) { if (files.length) throw new Error("files"); } })],
+      [FakeDataTransfer, (input) => { input.dispatchEvent = () => { throw new Error("dispatch"); }; }],
+    ];
+    for (const [DataTransfer, breakIt] of failures) {
+      const page = load("extension", { DataTransfer });
+      const { seen, input } = await failHandover(page, choice, breakIt);
+      assert.deepEqual(seen, []);
+      assert.equal(input.files.length, 0);
+      assert.match(page.text(), /could not be attached/);
+      assert.equal(page.download(), file);
+      assert.deepEqual(choose(page, [other]).seen, []);
+      assert.equal(page.panels(), 2);
+    }
+  });
+}
+
+test("a failed handover is explained in every language, and never promises to skip the check", async () => {
+  for (const [lang, failed, again] of [
+    ["en", /could not be attached/, /review/], ["he", /לא ניתן היה לצרף/, /לבדיקה/], ["ar", /تعذر إرفاق/, /لمراجعت/],
+  ]) {
+    for (const choice of [useOriginal, useProtected]) {
+      const page = load("extension", { lang });
+      await failHandover(page, choice);
+      assert.match(page.text(), failed);
+      assert.match(page.text(), again);
+    }
+  }
+  assert.doesNotMatch(content, /straight through|without another check|בלי בדיקה נוספת|بدون فحص جديد/);
+});
+
+test("a finished or failed check attaches nothing by itself, also after the timeout", async () => {
+  const page = load();
+  const { seen } = choose(page, [photo]);
+  // Everything the panel sends without a button: it opened, it is checking, it has a result or an error.
+  for (const data of [{ action: "ready" }, { action: "layout", full: false }, { action: "layout", full: true }]) {
+    page.port.onmessage({ data });
+  }
+  page.timers.filter(({ ms }) => ms === 5000).forEach(({ run }) => run());
+  await settled();
+  assert.deepEqual(seen, []);
+});
+
+test("handing a photo over opens no second review", async () => {
+  for (const choice of [useOriginal, useProtected]) {
+    const page = load();
+    const { seen } = choose(page, [photo]);
+    page.port.onmessage({ data: choice(page) });
+    await settled();
+    assert.equal(seen.length, 2);
+    assert.equal(page.panels(), 1);
+    assert.deepEqual(choose(page, [other]).seen, []);
+    assert.equal(page.panels(), 2);
+  }
+});
+
+test("the page scripts can only send the two events of a chosen file, never a message", () => {
+  assert.deepEqual([...content.matchAll(/new Event\("(\w+)"/g)].map(([, type]) => type), ["input", "change"]);
+  for (const source of [content, read("whatsapp/pageHook.js")]) {
+    assert.doesNotMatch(source, /KeyboardEvent|MouseEvent|PointerEvent|requestSubmit|\.submit\(|execCommand/);
+  }
 });
 
 test("the same input can be used again", async () => {

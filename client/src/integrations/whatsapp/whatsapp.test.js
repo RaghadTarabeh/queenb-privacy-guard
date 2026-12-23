@@ -1,28 +1,67 @@
 import { describe, expect, it } from "vitest";
 import {
-  coverSuggestions, isCleanReport, isPendingSuggestion, isProtected, keepUserAreas, protectedFormat, readAutoCheck, readPhotoRequest, saveAutoCheck, WHATSAPP_ORIGIN,
+  coverSuggestions, isCleanReport, isPendingSuggestion, isProtected, keepUserAreas, protectedFormat, readAutoCheck, readPhotoRequest, saveAutoCheck, waitForPhoto, WHATSAPP_ORIGIN,
 } from "./photoRequest.js";
 import { createDetectedAreas } from "../../App.jsx";
 import { whatsappTranslations } from "./translations.js";
 
 const photo = new Blob(["x"], { type: "image/jpeg" });
+// The page around the panel, and some other window.
+const parent = { name: "parent" };
+const stranger = { name: "stranger" };
 const message = (changes = {}) => ({
-  origin: WHATSAPP_ORIGIN, data: { type: "privacy-guard-photo", file: photo }, ports: [{}], ...changes,
+  origin: WHATSAPP_ORIGIN, source: parent, data: { type: "privacy-guard-photo", file: photo }, ports: [{}], ...changes,
 });
 
 describe("readPhotoRequest", () => {
   it("accepts one photo from WhatsApp Web", () => {
-    expect(readPhotoRequest(message())?.file).toBe(photo);
+    expect(readPhotoRequest(message(), parent)?.file).toBe(photo);
   });
 
   it("ignores other sites, other messages, other files and a missing port", () => {
-    expect(readPhotoRequest(message({ origin: "https://example.com" }))).toBeNull();
-    expect(readPhotoRequest(message({ data: { type: "other", file: photo } }))).toBeNull();
-    expect(readPhotoRequest(message({ data: { type: "privacy-guard-photo", file: "x" } }))).toBeNull();
+    for (const origin of ["https://example.com", "http://web.whatsapp.com", "https://web.whatsapp.com.example.com", "null", ""]) {
+      expect(readPhotoRequest(message({ origin }), parent)).toBeNull();
+    }
+    expect(readPhotoRequest(message({ data: { type: "other", file: photo } }), parent)).toBeNull();
+    expect(readPhotoRequest(message({ data: null }), parent)).toBeNull();
+    expect(readPhotoRequest(message({ data: { type: "privacy-guard-photo", file: "x" } }), parent)).toBeNull();
     expect(readPhotoRequest(message({
       data: { type: "privacy-guard-photo", file: new Blob(["x"], { type: "application/pdf" }) },
-    }))).toBeNull();
-    expect(readPhotoRequest(message({ ports: [] }))).toBeNull();
+    }), parent)).toBeNull();
+    expect(readPhotoRequest(message({ ports: [] }), parent)).toBeNull();
+    expect(readPhotoRequest(message({ ports: undefined }), parent)).toBeNull();
+  });
+
+  it("ignores the right origin when another window, or no window, sent the message", () => {
+    expect(readPhotoRequest(message({ source: stranger }), parent)).toBeNull();
+    expect(readPhotoRequest(message({ source: null }), parent)).toBeNull();
+    const { source, ...withoutSource } = message();
+    expect(readPhotoRequest(withoutSource, parent)).toBeNull();
+  });
+
+  it("ignores everything when the page around the panel is unknown", () => {
+    expect(readPhotoRequest(message())).toBeNull();
+    expect(readPhotoRequest(message({ source: null }), null)).toBeNull();
+    expect(readPhotoRequest(message({ source: undefined }), undefined)).toBeNull();
+  });
+
+  it("keeps listening after refused messages, and takes only one photo", () => {
+    const listeners = new Set();
+    const view = {
+      parent,
+      addEventListener: (type, listener) => listeners.add(listener),
+      removeEventListener: (type, listener) => listeners.delete(listener),
+    };
+    const send = (event) => [...listeners].forEach((listener) => listener(event));
+    const received = [];
+    waitForPhoto((request) => received.push(request.file), view);
+    send(message({ source: stranger }));
+    send(message({ origin: "https://example.com" }));
+    send(message({ ports: [] }));
+    expect(received).toEqual([]);
+    send(message());
+    send(message());
+    expect(received).toEqual([photo]);
   });
 });
 

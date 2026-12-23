@@ -23,46 +23,44 @@
       close: "Close",
       download: "Download the protected photo",
       handedOver: "The protected photo was handed to WhatsApp. Check WhatsApp's preview before you send. If it didn't open, download the photo and attach it yourself.",
-      notReplaced: "WhatsApp closed the attachment, so nothing was attached. Download the protected photo and attach it yourself.",
+      notReplaced: "The protected photo could not be attached. Download it and attach it yourself, or choose the photo again. Privacy Guard will open again for review.",
       several: "Privacy Guard checks one photo at a time. These files were NOT checked.",
       failed: "Privacy Guard couldn't open, so this photo was NOT checked. WhatsApp doesn't have it yet.",
       refresh: "Privacy Guard was updated, so this photo was NOT checked. WhatsApp doesn't have it yet. Refresh this page to check your photos again.",
       attachOriginal: "Attach without checking",
       cancel: "Cancel",
-      chooseAgain: "WhatsApp closed the attachment. Choose the photo again and it will go straight through, without another check.",
+      chooseAgain: "The photo could not be attached. To try again, choose it once more. Privacy Guard will open again for review.",
     },
     he: {
       dir: "rtl",
       close: "סגירה",
       download: "הורדת התמונה המוגנת",
       handedOver: "התמונה המוגנת הועברה ל-WhatsApp. בדקי את התצוגה המקדימה לפני השליחה. אם היא לא נפתחה, הורידי את התמונה וצרפי אותה בעצמך.",
-      notReplaced: "WhatsApp סגר את הצירוף, ולכן שום דבר לא צורף. הורידי את התמונה המוגנת וצרפי אותה בעצמך.",
+      notReplaced: "לא ניתן היה לצרף את התמונה המוגנת. הורידי אותה וצרפי אותה בעצמך, או בחרי את התמונה שוב. Privacy Guard ייפתח שוב לבדיקה.",
       several: "Privacy Guard בודק תמונה אחת בכל פעם. הקבצים האלה לא נבדקו.",
       failed: "Privacy Guard לא נפתח, ולכן התמונה לא נבדקה. היא עדיין לא הועברה ל-WhatsApp.",
       refresh: "Privacy Guard עודכן, ולכן התמונה לא נבדקה. היא עדיין לא הועברה ל-WhatsApp. רענני את הדף כדי לחזור לבדוק תמונות.",
       attachOriginal: "צירוף בלי בדיקה",
       cancel: "ביטול",
-      chooseAgain: "WhatsApp סגר את הצירוף. בחרי את התמונה שוב והיא תעבור ישירות, בלי בדיקה נוספת.",
+      chooseAgain: "לא ניתן היה לצרף את התמונה. כדי לנסות שוב, בחרי אותה מחדש. Privacy Guard ייפתח שוב לבדיקה.",
     },
     ar: {
       dir: "rtl",
       close: "إغلاق",
       download: "تنزيل الصورة المحمية",
       handedOver: "سُلّمت الصورة المحمية إلى واتساب. تحققي من المعاينة قبل الإرسال. إذا لم تُفتح، نزّلي الصورة وأرفقيها بنفسك.",
-      notReplaced: "أغلق واتساب الإرفاق، فلم يُرفق أي شيء. نزّلي الصورة المحمية وأرفقيها بنفسك.",
+      notReplaced: "تعذر إرفاق الصورة المحمية. نزّليها وأرفقيها بنفسك، أو اختاري الصورة مرة أخرى. سيُفتح Privacy Guard من جديد لمراجعتها.",
       several: "يفحص Privacy Guard صورة واحدة في كل مرة. لم تُفحص هذه الملفات.",
       failed: "تعذّر فتح Privacy Guard، فلم تُفحص الصورة. لم يستلمها واتساب بعد.",
       refresh: "تم تحديث Privacy Guard، فلم تُفحص هذه الصورة. لم يستلمها واتساب بعد. حدّثي الصفحة لتعودي لفحص صورك.",
       attachOriginal: "إرفاقها بدون فحص",
       cancel: "إلغاء",
-      chooseAgain: "أغلق واتساب الإرفاق. اختاري الصورة مرة أخرى وستمر مباشرة بدون فحص جديد.",
+      chooseAgain: "تعذر إرفاق الصورة. للمحاولة مجددًا، اختاريها مرة أخرى. سيُفتح Privacy Guard من جديد لمراجعتها.",
     },
   };
 
   // The input whose events are ours and must reach WhatsApp.
   let handingOver = null;
-  // Set when a photo could not be handed back: the next choice goes straight to WhatsApp.
-  let letNextThrough = false;
   // One choice makes the browser send "input" and then "change". The first event decides
   // for both, so WhatsApp can't take a held photo from the other one.
   let decided = null;
@@ -103,10 +101,6 @@
       showNotice(text().several);
       return false;
     }
-    if (letNextThrough) {
-      letNextThrough = false;
-      return false;
-    }
 
     const [file] = files;
     input.value = "";
@@ -129,19 +123,25 @@
   }
 
   // Gives WhatsApp exactly one file, as if it had been chosen in the same input.
+  // When that fails nothing is attached, and the next choice is reviewed like any other.
   function handOver(input, file, { message, download = false } = {}) {
-    if (!input.isConnected) {
-      letNextThrough = true;
+    const showFailure = () =>
       showNotice(download ? text().notReplaced : text().chooseAgain, { file: download ? file : null });
+    if (!input.isConnected) {
+      showFailure();
       return;
     }
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    handingOver = input;
     try {
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      handingOver = input;
       input.files = transfer.files;
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch {
+      input.value = "";
+      showFailure();
+      return;
     } finally {
       handingOver = null;
     }
