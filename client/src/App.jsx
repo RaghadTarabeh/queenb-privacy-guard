@@ -11,6 +11,7 @@ import Advisor from "./components/Advisor.jsx";
 import { LanguageProvider, useLanguage } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
 import HistoryPage from "./components/HistoryPage.jsx";
+import Logo from "./components/Logo.jsx";
 import PageTabs from "./components/PageTabs.jsx";
 import { appText, SCAN_FAILED } from "./utils/appTranslations.js";
 import { uiTranslations } from "./utils/uiTranslations.js";
@@ -24,6 +25,8 @@ export function createDetectedAreas(
   const normalizedSkipTypes = Array.isArray(skipTypes) ? skipTypes : DEFAULT_SETTINGS.skipTypes;
   return findings
     .filter((finding) => finding.box)
+    // Suggestions go first, so a large one lies under the confirmed areas.
+    .sort((a, b) => Number(b.suggested === true) - Number(a.suggested === true))
     .map((finding, index) => ({
       id: `auto-${index}`,
       box: finding.box,
@@ -31,7 +34,9 @@ export function createDetectedAreas(
       findingType: finding.type,
       source: "auto",
       level,
-      blurred: !normalizedSkipTypes.includes(finding.type),
+      // A suggestion covers nothing until the user accepts it.
+      blurred: !finding.suggested && !normalizedSkipTypes.includes(finding.type),
+      ...(finding.suggested && { suggested: true }),
       ...(Number.isFinite(finding.confidence) && { confidence: finding.confidence }),
     }));
 }
@@ -195,9 +200,7 @@ function PrivacyGuard() {
       <header className="app-header">
         <div className="app-header-title">
           <h1>
-            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 8V6a2 2 0 0 1 2-2h2m8 0h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2m-8 0H6a2 2 0 0 1-2-2v-2M6.5 12s2-4 5.5-4 5.5 4 5.5 4-2 4-5.5 4-5.5-4-5.5-4ZM12 12h.01" />
-            </svg>
+            <Logo />
             Privacy Guard
           </h1>
           <p>{appText(language).subtitle}</p>

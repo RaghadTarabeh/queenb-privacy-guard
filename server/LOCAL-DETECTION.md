@@ -26,7 +26,15 @@ In tesseract mode, inspect metadata.peopleDetection.face and metadata.peopleDete
 
 Both face and person entries remain independently selectable. Use each finding's box on the oriented image. Multiply x and width by the displayed image width and y and height by its height. Ignore unboxed warnings for blur. The detector accepts a padding option as a fraction of each face dimension per edge, default 0.08, clamped to 0–0.25. Use detectPeople(buffer, { padding: 0.1 }) to override it. NMS uses unpadded boxes. Spatial pairing only reduces repeated advice and has no identity meaning.
 
-The model inputs share one oriented RGB resize, padded along the right and bottom to 640 by 640. Only face scores and rectangles and COCO person scores and rectangles are used. No identity, consent status, crops or image features are stored.
+The model inputs share one oriented RGB resize, padded along the right and bottom to 640 by 640. Only face scores and rectangles, COCO person scores and rectangles, and the screen classes described below are used. No identity, consent status, crops or image features are stored.
+
+## Possible screens
+
+The person model also knows three COCO classes for screens: tv (62), laptop (63) and cell phone (67). decodeScreens reads them from the output that the person check already produced, so there is no extra model, dependency or inference. The confidence limit is 0.4, the same as for people. The result is a suggestion with low severity, not a finding: the model recognizes the device and not what it shows.
+
+When a photo has a possible screen, screenService.js reads the two largest regions again. It crops the original photo, measures the direction of the text rows, turns the crop upright, enlarges it up to 3 times (2000 pixels at most) and runs the English reader once. If almost nothing is readable it turns the crop again, up to three reads for the whole photo. Only payment cards, phones, emails and ID numbers are accepted, with the same rules and confidence limit as the full photo.
+
+Known limits: a strongly slanted screen can be suggested without its text being read, an upside-down or steeply turned laptop can be missed, a blank screen is still suggested, and an object shaped like a phone, such as a power adapter, can be suggested by mistake.
 
 ## Coverage evaluation
 

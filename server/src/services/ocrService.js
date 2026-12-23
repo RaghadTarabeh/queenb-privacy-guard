@@ -56,6 +56,9 @@ const readers = Object.entries(PASSES).map(([pass, languages]) => ({
   }),
 }));
 
+// screenService.js reads small screen crops with the same English reader and the same queue.
+export const readNumbers = readers[0].use;
+
 // ---------- 3. Read the photo ----------
 export async function ocrAnalyze(buffer) {
   // Upscale only small crops. Use actual output dimensions after EXIF rotation.
@@ -294,7 +297,7 @@ async function retryPhones(image, size, findings, evidence, passes, pixels) {
   }
 }
 
-function linesOf(data) {
+export function linesOf(data) {
   return (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines));
 }
 
@@ -316,7 +319,7 @@ function excludedNumbers(data, size) {
 }
 
 // Return crop coordinates to the normalized, EXIF-oriented full frame.
-function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
+export function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   const { width, height, left, top } = rect;
   const b = match.box;
   const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -327,8 +330,8 @@ function projectCrop(match, rect, size, scale, angle = 0, output = rect) {
   // Restore only the padding lost when scaling the crop back down.
   const pad = textPadding(match.type);
   const margin = scale > 2 ? 1 : pad - pad/scale;
-  const hw = (b.width*output.width*cos + b.height*output.height*Math.abs(sin))/2 + margin;
-  const hh = (b.height*output.height*cos + b.width*output.width*Math.abs(sin))/2 + margin;
+  const hw = (b.width*output.width*Math.abs(cos) + b.height*output.height*Math.abs(sin))/2 + margin;
+  const hh = (b.height*output.height*Math.abs(cos) + b.width*output.width*Math.abs(sin))/2 + margin;
   const x = Math.max(0,cx-hw), y = Math.max(0,cy-hh);
   if (x >= size.width || y >= size.height || cx+hw <= 0 || cy+hh <= 0) return false;
   match.box = {

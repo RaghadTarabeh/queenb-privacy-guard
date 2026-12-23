@@ -300,7 +300,7 @@ export default function ImagePreview({
         {areas.map((area, index) => (
           <button
             key={area.id}
-            className={`box${area.blurred === false ? " is-marked" : ""}${openAreaId === area.id ? " is-selected" : ""}`}
+            className={`box${area.suggested ? " is-suggested" : ""}${area.blurred === false ? " is-marked" : ""}${openAreaId === area.id ? " is-selected" : ""}`}
             style={{
               left: `${area.box.x * 100}%`,
               top: `${area.box.y * 100}%`,
@@ -320,7 +320,7 @@ export default function ImagePreview({
           >
             {area.source === "auto" && (
               <span className={boxTagClass(area.box)} style={{ "--i": index }}>
-                {typeLabel(historyText(language), area.findingType)}
+                {area.suggested ? t.possibleScreen : typeLabel(historyText(language), area.findingType)}
                 {Number.isFinite(area.confidence) && <>{" "}<bdi>{Math.round(area.confidence * 100)}%</bdi></>}
               </span>
             )}

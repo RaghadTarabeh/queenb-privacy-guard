@@ -64,6 +64,37 @@ export function decode(type, outputs, size, padding = 0.08, forehead = 0) {
   }));
 }
 
+// COCO classes of the same model output: tv or monitor, laptop, mobile phone. The model was
+// trained on photos, so a white page, wall, window or poster is not taken for a screen.
+const SCREEN_CLASSES = [62, 63, 67];
+const MAX_SUGGESTIONS = 6;
+
+// A proposal, not a finding: the model sees a device, not what is written on it.
+export function decodeScreens(outputs, size) {
+  const boxes = tensor(Object.values(outputs)[0], 8400, 85);
+  const candidates = [];
+  let row = 0;
+  for (const stride of [8,16,32]) {
+    const cells = side / stride;
+    for (let i=0; i<cells*cells; i++, row++) {
+      const j = row*85;
+      const score = Math.max(...SCREEN_CLASSES.map(c => boxes[j+5+c]));
+      const confidence = boxes[j+4]*score;
+      if (!(confidence >= 0.4 && confidence <= 1)) continue;
+      if (boxes.subarray(j+5,j+85).some(other => other > score)) continue;
+      const box = project((i%cells + boxes[j])*stride, (Math.floor(i/cells) + boxes[j+1])*stride,
+        Math.exp(boxes[j+2])*stride, Math.exp(boxes[j+3])*stride, size, 0.02);
+      if (box) candidates.push({ box, confidence });
+    }
+  }
+  // One device can look like a laptop and a monitor. Keep one region for it.
+  const kept = [];
+  for (const c of candidates.sort((a,b) => b.confidence-a.confidence)) {
+    if (kept.length < MAX_SUGGESTIONS && !kept.some(k => iou(k.box,c.box) > 0.45)) kept.push(c);
+  }
+  return kept;
+}
+
 // For advice only, never delete or join selectable regions. Require a unique
 // candidate in both directions and strong containment in the upper body.
 export function associations(findings) {
