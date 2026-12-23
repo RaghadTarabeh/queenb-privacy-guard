@@ -1,0 +1,97 @@
+/* "Live scan" look: dark surface, one mint accent. Loaded last in main.jsx, so it only
+   recolours the components. Remove that import to get the original look back.
+   --purple is the accent colour name used by all components. */
+:root {
+  color-scheme: dark;
+  --purple: #5eead4;
+  --purple-light: #17262a;
+  --text: #e8ecf4;
+  --muted: #a3adbd;
+  --high: #ff8a7a;
+  --medium: #ffc978;
+  --low: #8cc8ff;
+  --safe: #6ee7a8;
+  --focus: #ffffff;
+  --page: #0b0d12;
+  --surface: #12151c;
+  --line: #262c38;
+  --on-accent: #042f2a;
+  --popover-border: #364052;
+  --popover-shadow: rgba(0, 0, 0, 0.5);
+  --drawer-overlay: rgba(0, 0, 0, 0.6);
+}
+
+body { background: var(--page); }
+
+/* Header and tabs */
+header h1 { display: flex; align-items: center; gap: 8px; color: var(--text); font-weight: 600; }
+header h1 svg { flex: none; color: var(--purple); }
+.language-selector { padding: 4px 10px; min-height: 44px; border-color: var(--popover-border); background: var(--surface); }
+.language-selector select { color: var(--text); outline-color: var(--focus); }
+.language-selector option { background: var(--surface); }
+button.primary, .tabs button.active, .history .chip.active { background: var(--purple); border-color: var(--purple); color: var(--on-accent); }
+button.primary { font-weight: 600; }
+.tabs { gap: 4px; padding: 4px; border-radius: 12px; background: var(--surface); }
+.tabs button { min-height: 40px; border-color: transparent; background: transparent; color: var(--muted); }
+.tabs button.active { background: #232a36; border-color: transparent; color: var(--text); }
+
+/* Upload */
+.uploader { border: 1px dashed #4a566b; background: var(--surface); }
+.uploader:hover { border-color: var(--purple); }
+.uploader-icon { color: var(--purple); line-height: 0; }
+.ai-consent { border-color: var(--line); background: var(--surface); }
+.has-results .uploader { padding: 12px; }
+.has-results .uploader small, .has-results .uploader-icon { display: none; }
+
+/* Photo and detection frames */
+.canvas-wrap canvas { border-radius: 12px; }
+.box { border-width: 1.5px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(11, 13, 18, 0.65); }
+.box.is-marked { border-width: 1.5px; }
+
+/* Settings and blur popover */
+.blur-popover { background: rgba(18, 21, 28, 0.94); }
+.blur-popover-option { border-color: var(--popover-border); }
+.blur-popover-remove { border-color: #5a2f2c; background: #2c1a1a; color: var(--high); }
+
+/* Advisor */
+.advisor {
+  --advisor-purple: var(--purple);
+  --advisor-purple-dark: var(--text);
+  --advisor-border: var(--line);
+  --advisor-text: #c6cedb;
+  background: var(--surface);
+  box-shadow: none;
+}
+.advisor-header-icon, .advisor-finding-icon { background: var(--purple-light); }
+.advisor .advisor-header p, .advisor .advisor-unavailable, .advisor-support-summary, .advisor-support-link-caption { color: var(--muted); }
+.advisor .advisor-card { background: transparent; box-shadow: none; }
+.advisor .advisor-card:hover { border-color: #3d6c68; box-shadow: none; }
+.advisor-card-header { border-color: var(--line); }
+.advisor .advisor-card h3 { color: var(--text); }
+.advisor-recommendation { border-color: #24403f; background: var(--purple-light); }
+.advisor-prevention > .advisor-icon { color: var(--medium); }
+.advisor-severity { padding-inline: 0; background: none; font-size: 12px; }
+.advisor-severity-high { color: var(--high); }
+.advisor-severity-medium { color: var(--medium); }
+.advisor-severity-low { color: var(--low); }
+.advisor-severity-unknown { color: var(--muted); }
+.advisor-notice { border-color: var(--line); background: #181c25; color: var(--text); }
+.advisor-notice-warning { border-color: #54411f; background: #241d10; color: var(--medium); }
+.advisor-notice-error { border-color: #5a2f2c; background: #2c1a1a; color: var(--high); }
+.advisor-notice-safe { border-color: #235039; background: #11261b; color: var(--safe); }
+.advisor-spinner { border-color: #2b4a49; border-top-color: var(--purple); }
+.advisor-support-content { background: #181c25; }
+.advisor-support-summary:hover, .advisor-support-link:hover { background: #1d222d; color: var(--text); }
+.advisor-support-link:hover .advisor-support-link-caption { color: var(--text); }
+.advisor-support-summary:focus-visible, .advisor-support-link:focus-visible { outline-color: var(--focus); }
+
+/* History */
+.history .empty, .scan-card { background: var(--surface); }
+.history .selects select { border-color: var(--popover-border); background: var(--surface); color: var(--text); }
+
+/* Narrow screens and the extension popup: photo first, then the findings */
+@media (max-width: 767px) {
+  .app.has-results .scan-photo { order: 0; }
+  .app.has-results .scan-results-column > * { order: 1; }
+  .app.has-results .scan-results-column > .advisor { order: 2; }
+}

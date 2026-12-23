@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createManualArea } from "./ImagePreview.jsx";
+import { boxTagClass, createManualArea } from "./ImagePreview.jsx";
 
 describe("createManualArea", () => {
   it("uses the supplied default level and starts blurred", () => {
@@ -12,5 +12,13 @@ describe("createManualArea", () => {
       level: "light",
       blurred: true,
     });
+  });
+});
+
+describe("boxTagClass", () => {
+  it("keeps tags inside the photo", () => {
+    expect(boxTagClass({ x: 0.1, y: 0.3, width: 0.2 })).toBe("box-tag");
+    expect(boxTagClass({ x: 0.1, y: 0.02, width: 0.2 })).toBe("box-tag is-below");
+    expect(boxTagClass({ x: 0.7, y: 0.3, width: 0.2 })).toBe("box-tag is-right");
   });
 });

@@ -1,0 +1,23 @@
+.scan-preview {
+  position: relative;
+  overflow: hidden;
+  margin-block-start: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.scan-preview img { display: block; width: 100%; max-height: 420px; object-fit: contain; }
+
+.scan-beam {
+  position: absolute;
+  inset: 0;
+  border-block-end: 2px solid var(--purple);
+  background: linear-gradient(to top, rgba(94, 234, 212, 0.22), transparent 56px);
+  transform: translateY(-50%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scan-beam { animation: scan-beam 1.3s ease-in-out infinite alternate; }
+}
+@keyframes scan-beam {
+  from { transform: translateY(-98%); }
+  to { transform: translateY(0); }
+}
