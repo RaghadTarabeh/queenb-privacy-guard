@@ -19,7 +19,7 @@
   position: fixed;
   z-index: 21;
   inset-block: 0;
-  right: 0;
+  inset-inline-end: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 0;
@@ -29,18 +29,25 @@
   margin: 0;
   padding: 0;
   border: 0;
-  border-left: 1px solid var(--popover-border);
+  border-inline-start: 1px solid var(--popover-border);
   border-radius: var(--drawer-radius);
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--drawer-shadow);
   transform: translateX(100%);
-  transition: transform 200ms ease;
+  /* Hidden while closed, so changing sides with the language never shows it. */
+  visibility: hidden;
+  transition: transform 200ms ease, visibility 0s 200ms;
   pointer-events: none;
 }
 
-.settings-panel.is-open {
+[dir="rtl"] .settings-panel { transform: translateX(-100%); }
+
+.settings-panel.is-open,
+[dir="rtl"] .settings-panel.is-open {
   transform: translateX(0);
+  visibility: visible;
+  transition-delay: 0s;
   pointer-events: auto;
 }
 
