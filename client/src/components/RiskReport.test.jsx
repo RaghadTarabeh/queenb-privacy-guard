@@ -54,11 +54,45 @@ describe("scan report", () => {
     }
   });
 
-  it.each(["en", "ar"])("keeps the original words in %s", (lang) => {
+  it("keeps the original words in English", () => {
+    const lang = "en";
     const html = render(report([phone], "high"), lang);
     for (const text of ["Privacy scan results", "High risk", "1 finding to review", "Phone number", phone.tip]) expect(html).toContain(text);
     expect(render(report([], "safe", { visionRequested: true, metadata: { peopleDetection: ok, coverage: { vision: "skipped" } } }), lang))
       .toContain("The online AI check wasn’t available. Local checks ran. Review your photo carefully before sharing.");
+  });
+});
+
+describe("scan report in Arabic", () => {
+  it.each([["high", "خطورة مرتفعة"], ["medium", "خطورة متوسطة"], ["low", "خطورة منخفضة"]])("names the %s risk and keeps the mask", (level, words) => {
+    const html = render(report([{ ...phone, severity: level }], level), "ar");
+    for (const text of ["نتائج فحص الخصوصية", words, "عنصر واحد للمراجعة", "رقم الهاتف"]) expect(html).toContain(text);
+    expect(html).toContain('<bdi dir="ltr">•••-•••-••••</bdi>');
+    expect(html.replace(/<[^>]+>/g, "")).not.toMatch(/[A-Za-z]/);
+  });
+
+  it("uses the dual and the plural", () => {
+    expect(render(report([phone, phone], "high"), "ar")).toContain("عنصران للمراجعة");
+    expect(render(report([phone, phone, phone], "high"), "ar")).toContain("3 عناصر للمراجعة");
+  });
+
+  it("says a clean photo is clean only after a full scan", () => {
+    expect(render(report([], "safe"), "ar")).toContain("لم نكتشف معلومات حساسة.");
+    const vision = render(report([], "safe", { visionRequested: true, metadata: { peopleDetection: ok, coverage: { vision: "failed" } } }), "ar");
+    expect(vision).toContain("فحص غير مكتمل");
+    expect(vision).toContain("لم يكتمل الفحص بالذكاء الاصطناعي عبر الإنترنت. تم إجراء الفحص المحلي. راجعي صورتك بعناية قبل مشاركتها.");
+    expect(vision).not.toContain("لم نكتشف");
+  });
+
+  it("still recognises the server's incomplete warning", () => {
+    const html = render({ findings: [{ ...phone, tip: `${phone.tip} ${notice}` }], riskLevel: "high", metadata: {} }, "ar");
+    expect(html).toContain("فحص غير مكتمل");
+    expect(html).not.toMatch(/Some checks|Incomplete/);
+  });
+
+  it("translates errors and hides unknown ones", () => {
+    expect(show(<ScanStatus error="The photo check took too long. Try again." />, "ar")).toContain("استغرق فحص الصورة وقتًا طويلًا. حاولي مرة أخرى.");
+    expect(show(<ScanStatus error="ECONNREFUSED 10.0.0.1" />, "ar")).not.toContain("ECONNREFUSED");
   });
 });
 
@@ -73,9 +107,16 @@ it("keeps the full meaning of the online check in Hebrew, unticked", () => {
   expect(html).not.toContain("checked");
 });
 
+it("keeps the full meaning of the online check in Arabic, unticked", () => {
+  const html = show(<ImageUploader onSelect={() => {}} visionAvailable />, "ar");
+  for (const text of ["اختاري صورة للفحص", "الصورة التالية فقط", "OpenAI", "تحتفظ OpenAI بنسخة"]) expect(html).toContain(text);
+  expect(html).not.toContain("checked");
+});
+
 it("names an area in the chosen language, also when it was drawn by hand", () => {
   const manual = { source: "manual", type: "Manual area" };
   const auto = { source: "auto", type: "Visible face", findingType: "face" };
   expect([areaName(manual, "he"), areaName(auto, "he")]).toEqual(["אזור שסומן ידנית", "פנים"]);
+  expect([areaName(manual, "ar"), areaName(auto, "ar")]).toEqual(["منطقة محددة يدويًا", "وجه"]);
   expect([areaName(manual, "en"), areaName(auto, "en")]).toEqual(["Manual area", "Visible face"]);
 });

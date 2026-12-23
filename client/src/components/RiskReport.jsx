@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { appText, errorText, findingAdvice, findingLabel } from "../utils/appTranslations.js";
-import { fill } from "../utils/historyTranslations.js";
+import { countText } from "../utils/historyTranslations.js";
 import styles from "./RiskReport.module.css";
 
 const levels = new Set(["high", "medium", "low"]);
@@ -125,7 +125,8 @@ function FindingCard({ finding, quantity, advice }) {
 }
 
 export default memo(function RiskReport({ report, loading = false }) {
-  const text = appText(useLanguage().language);
+  const { language } = useLanguage();
+  const text = appText(language);
   const { findings = [], riskLevel, metadata } = report ?? {};
   const coverage = metadata?.peopleDetection;
   const peopleIncomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
@@ -164,7 +165,7 @@ export default memo(function RiskReport({ report, loading = false }) {
         </div>
         {incomplete && <p className={styles.warning}><bdi>{warning}</bdi></p>}
         {showSafe && <p className={styles.clear}><Icon name="check" />{text.nothingDetected}</p>}
-        {count > 0 && <p><bdi>{count === 1 ? text.oneFinding : fill(text.manyFindings, { count })}</bdi></p>}
+        {count > 0 && <p><bdi>{countText(language, text.findingCount, count)}</bdi></p>}
         {!count && !showSafe && !incomplete && <p>{text.noFindings}</p>}
         {demo && <p className={styles.notice}>{text.demoNotice}</p>}
         {!count && !incomplete && <p>{text.canMiss}</p>}
