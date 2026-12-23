@@ -20,6 +20,7 @@ const metadata = { gps: null, device: null, peopleDetection: { face: "ok", perso
 const box = (x) => ({ x, y: 0.1, width: 0.1, height: 0.1 });
 const reports = [
   ...getAllowedFindingTypes().map((type) => buildReport({ metadata, aiFindings: [{ type, box: box(0.1) }] })),
+  buildReport({ metadata, aiFindings: [{ type: "screen", suggested: true, box: box(0.1) }] }),
   buildReport({ metadata: { ...metadata, gps: { lat: 1, lng: 1 }, device: "x" }, aiFindings: [] }),
   buildReport({ metadata, aiFindings: [{ type: "face", box: box(0.1) }, { type: "face", box: box(0.7) }] }),
   buildReport({ metadata, aiFindings: [
@@ -53,6 +54,7 @@ describe("Hebrew words", () => {
     }
     // The advice for several people, and for a person around a face, is covered too.
     const tips = findings.map((f) => f.tip);
+    expect(tips).toContain("This area may contain conversations or personal details. Cover it if it should stay private.");
     expect(tips).toContain("You can also hide this larger area.");
     expect(tips).toContain("People may be visible. Check permission before sharing or consider blurring faces.");
   });
