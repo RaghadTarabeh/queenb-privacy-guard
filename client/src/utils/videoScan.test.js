@@ -87,8 +87,38 @@ describe("scanVideo", () => {
         frames: [{ timestamp: 1, boxes: [{ x: 0, y: 0, width: 0.2, height: 0.2 }] }],
       }],
       failures: [{ timestamp: 0, error: "Scanner unavailable" }],
+      cancelled: false,
     });
     expect(scanImage).toHaveBeenNthCalledWith(1, firstBlob, { allowExternalAI: false, saveHistory: false });
     expect(scanImage).toHaveBeenNthCalledWith(2, secondBlob, { allowExternalAI: false, saveHistory: false });
+  });
+
+  it("keeps completed findings and stops when the active frame is cancelled", async () => {
+    const controller = new AbortController();
+    const frames = [
+      { timestamp: 0, blob: new Blob(["first"], { type: "image/jpeg" }) },
+      { timestamp: 1, blob: new Blob(["second"], { type: "image/jpeg" }) },
+      { timestamp: 2, blob: new Blob(["third"], { type: "image/jpeg" }) },
+    ];
+    extractVideoFrames.mockResolvedValue(frames);
+    scanImage.mockResolvedValueOnce({ findings: [{ type: "face", box: { x: 0, y: 0, width: 0.5, height: 0.5 } }] })
+      .mockImplementationOnce(async (_blob, { signal }) => {
+        controller.abort();
+        const error = new Error("The video check was cancelled.");
+        error.name = "AbortError";
+        throw error;
+      });
+
+    await expect(scanVideo(new Blob(["video"]), { signal: controller.signal })).resolves.toEqual({
+      findings: [{
+        type: "face",
+        startTimestamp: 0,
+        endTimestamp: 0,
+        frames: [{ timestamp: 0, boxes: [{ x: 0, y: 0, width: 0.5, height: 0.5 }] }],
+      }],
+      failures: [],
+      cancelled: true,
+    });
+    expect(scanImage).toHaveBeenCalledTimes(2);
   });
 });

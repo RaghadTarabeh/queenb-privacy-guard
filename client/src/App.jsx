@@ -13,6 +13,7 @@ import LanguageSelector from "./components/LanguageSelector.jsx";
 import HistoryPage from "./components/HistoryPage.jsx";
 import PageTabs from "./components/PageTabs.jsx";
 import ScanPreview from "./components/ScanPreview.jsx";
+import VideoScanner from "./components/VideoScanner.jsx";
 
 export function createDetectedAreas(
   findings,
@@ -269,6 +270,8 @@ export default function App() {
             </div>
           </>
         )}
+
+        <VideoScanner disabled={!settings} />
       </main>
     </LanguageProvider>
   );

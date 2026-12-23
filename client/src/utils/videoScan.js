@@ -46,18 +46,41 @@ export function groupVideoFindings(frameResults) {
   return { findings, failures };
 }
 
-export async function scanVideo(file) {
-  const frames = await extractVideoFrames(file);
-  const frameResults = [];
-
-  for (const { timestamp, blob } of frames) {
-    try {
-      const report = await scanImage(blob, { allowExternalAI: false, saveHistory: false });
-      frameResults.push({ timestamp, findings: report.findings });
-    } catch (error) {
-      frameResults.push({ timestamp, error });
+export async function scanVideo(file, { signal, onProgress } = {}) {
+  onProgress?.({ phase: "extracting", completed: 0, total: 0 });
+  let frames;
+  try {
+    frames = await extractVideoFrames(file, { signal });
+  } catch (error) {
+    if (signal?.aborted) {
+      return { findings: [], failures: [], cancelled: true };
     }
+    throw error;
   }
 
-  return groupVideoFindings(frameResults);
+  const frameResults = [];
+  let cancelled = false;
+  onProgress?.({ phase: "scanning", completed: 0, total: frames.length });
+
+  for (const [index, { timestamp, blob }] of frames.entries()) {
+    if (signal?.aborted) {
+      cancelled = true;
+      break;
+    }
+    try {
+      const options = { allowExternalAI: false, saveHistory: false };
+      if (signal) options.signal = signal;
+      const report = await scanImage(blob, options);
+      frameResults.push({ timestamp, findings: report.findings });
+    } catch (error) {
+      if (signal?.aborted) {
+        cancelled = true;
+        break;
+      }
+      frameResults.push({ timestamp, error });
+    }
+    onProgress?.({ phase: "scanning", completed: index + 1, total: frames.length });
+  }
+
+  return { ...groupVideoFindings(frameResults), cancelled };
 }

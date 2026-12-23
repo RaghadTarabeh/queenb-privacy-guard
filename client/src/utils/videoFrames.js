@@ -10,11 +10,18 @@ export function getFrameTimestamps(duration) {
   return Array.from({ length: Math.ceil(duration) }, (_, second) => second);
 }
 
-function seekTo(video, timestamp) {
+function abortError() {
+  const error = new Error("The video check was cancelled.");
+  error.name = "AbortError";
+  return error;
+}
+
+function seekTo(video, timestamp, signal) {
   return new Promise((resolve, reject) => {
     const cleanup = () => {
       video.removeEventListener("seeked", onSeeked);
       video.removeEventListener("error", onError);
+      signal?.removeEventListener("abort", onAbort);
     };
     const onSeeked = () => {
       cleanup();
@@ -24,9 +31,18 @@ function seekTo(video, timestamp) {
       cleanup();
       reject(new Error("Could not read the video frame."));
     };
+    const onAbort = () => {
+      cleanup();
+      reject(abortError());
+    };
 
     video.addEventListener("seeked", onSeeked, { once: true });
     video.addEventListener("error", onError, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
     try {
       video.currentTime = timestamp;
     } catch (error) {
@@ -36,28 +52,63 @@ function seekTo(video, timestamp) {
   });
 }
 
-function frameBlob(canvas) {
+function frameBlob(canvas, signal) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error("Could not encode the video frame."));
-        return;
-      }
-      resolve(blob);
-    }, "image/jpeg");
+    const cleanup = () => signal?.removeEventListener("abort", onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(abortError());
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted) {
+      onAbort();
+      return;
+    }
+    try {
+      canvas.toBlob((blob) => {
+        cleanup();
+        if (!blob) {
+          reject(new Error("Could not encode the video frame."));
+          return;
+        }
+        resolve(blob);
+      }, "image/jpeg");
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
   });
 }
 
-export async function extractVideoFrames(file) {
+export async function extractVideoFrames(file, { signal } = {}) {
   const video = document.createElement("video");
   const objectUrl = URL.createObjectURL(file);
 
   try {
     video.preload = "auto";
     await new Promise((resolve, reject) => {
-      video.addEventListener("loadeddata", resolve, { once: true });
-      video.addEventListener("error", () => reject(new Error("Could not read the video file.")), { once: true });
-      video.src = objectUrl;
+      const cleanup = () => {
+        video.removeEventListener("loadeddata", onLoaded);
+        video.removeEventListener("error", onError);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onLoaded = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = () => {
+        cleanup();
+        reject(new Error("Could not read the video file."));
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(abortError());
+      };
+      video.addEventListener("loadeddata", onLoaded, { once: true });
+      video.addEventListener("error", onError, { once: true });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) onAbort();
+      else video.src = objectUrl;
     });
 
     const timestamps = getFrameTimestamps(video.duration);
@@ -72,9 +123,10 @@ export async function extractVideoFrames(file) {
 
     const frames = [];
     for (const timestamp of timestamps) {
-      if (timestamp > 0) await seekTo(video, timestamp);
+      if (signal?.aborted) throw abortError();
+      if (timestamp > 0) await seekTo(video, timestamp, signal);
       context.drawImage(video, 0, 0, width, height);
-      frames.push({ timestamp, blob: await frameBlob(canvas) });
+      frames.push({ timestamp, blob: await frameBlob(canvas, signal) });
     }
     return frames;
   } finally {
