@@ -12,6 +12,7 @@ import { LanguageProvider } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
 import HistoryPage from "./components/HistoryPage.jsx";
 import PageTabs from "./components/PageTabs.jsx";
+import ScanPreview from "./components/ScanPreview.jsx";
 
 export function createDetectedAreas(
   findings,
@@ -29,6 +30,7 @@ export function createDetectedAreas(
       source: "auto",
       level,
       blurred: !normalizedSkipTypes.includes(finding.type),
+      ...(Number.isFinite(finding.confidence) && { confidence: finding.confidence }),
     }));
 }
 
@@ -180,7 +182,12 @@ export default function App() {
       <main className={tab === "history" ? "app is-history" : report ? "app has-results" : "app"}>
         <header className="app-header">
           <div className="app-header-title">
-            <h1>🛡️ Privacy Guard</h1>
+            <h1>
+              <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 8V6a2 2 0 0 1 2-2h2m8 0h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2m-8 0H6a2 2 0 0 1-2-2v-2M6.5 12s2-4 5.5-4 5.5 4 5.5 4-2 4-5.5 4-5.5-4-5.5-4ZM12 12h.01" />
+              </svg>
+              Privacy Guard
+            </h1>
             <p>Check your photo before you post it</p>
           </div>
 
@@ -233,7 +240,9 @@ export default function App() {
           onAllowExternalAIChange={setAllowExternalAI}
         />
 
-               {!report && (
+        {loading && <ScanPreview imageUrl={imageUrl} />}
+
+        {!report && (
           <RiskReport report={report} loading={loading} />
         )}
 
