@@ -1,0 +1,94 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../api/scanApi.js", () => ({ scanImage: vi.fn() }));
+vi.mock("./videoFrames.js", () => ({ extractVideoFrames: vi.fn() }));
+
+import { scanImage } from "../api/scanApi.js";
+import { extractVideoFrames } from "./videoFrames.js";
+import { groupVideoFindings, scanVideo } from "./videoScan.js";
+
+beforeEach(() => vi.resetAllMocks());
+
+describe("groupVideoFindings", () => {
+  it("groups the same type only across consecutive frames and keeps each frame's boxes", () => {
+    const firstBox = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+    const secondBox = { x: 0.2, y: 0.3, width: 0.2, height: 0.3 };
+    const result = groupVideoFindings([
+      { timestamp: 0, findings: [{ type: "face", box: firstBox }] },
+      { timestamp: 1, findings: [{ type: "face", box: secondBox }, { type: "phone" }] },
+      { timestamp: 2, findings: [{ type: "phone", box: firstBox }] },
+      { timestamp: 3, findings: [] },
+      { timestamp: 4, findings: [{ type: "face", box: firstBox }] },
+    ]);
+
+    expect(result).toEqual({
+      findings: [
+        {
+          type: "face",
+          startTimestamp: 0,
+          endTimestamp: 1,
+          frames: [
+            { timestamp: 0, boxes: [firstBox] },
+            { timestamp: 1, boxes: [secondBox] },
+          ],
+        },
+        {
+          type: "phone",
+          startTimestamp: 1,
+          endTimestamp: 2,
+          frames: [
+            { timestamp: 1, boxes: [null] },
+            { timestamp: 2, boxes: [firstBox] },
+          ],
+        },
+        {
+          type: "face",
+          startTimestamp: 4,
+          endTimestamp: 4,
+          frames: [{ timestamp: 4, boxes: [firstBox] }],
+        },
+      ],
+      failures: [],
+    });
+  });
+
+  it("reports failed frames and starts a new group after a failure", () => {
+    const box = { x: 0, y: 0, width: 0.5, height: 0.5 };
+    expect(groupVideoFindings([
+      { timestamp: 0, findings: [{ type: "face", box }] },
+      { timestamp: 1, error: new Error("Frame scan failed") },
+      { timestamp: 2, findings: [{ type: "face", box }] },
+    ])).toEqual({
+      findings: [
+        { type: "face", startTimestamp: 0, endTimestamp: 0, frames: [{ timestamp: 0, boxes: [box] }] },
+        { type: "face", startTimestamp: 2, endTimestamp: 2, frames: [{ timestamp: 2, boxes: [box] }] },
+      ],
+      failures: [{ timestamp: 1, error: "Frame scan failed" }],
+    });
+  });
+});
+
+describe("scanVideo", () => {
+  it("scans frames in order without history or Vision and reports failures", async () => {
+    const firstBlob = new Blob(["first"], { type: "image/jpeg" });
+    const secondBlob = new Blob(["second"], { type: "image/jpeg" });
+    extractVideoFrames.mockResolvedValue([
+      { timestamp: 0, blob: firstBlob },
+      { timestamp: 1, blob: secondBlob },
+    ]);
+    scanImage.mockRejectedValueOnce(new Error("Scanner unavailable"))
+      .mockResolvedValueOnce({ findings: [{ type: "phone", box: { x: 0, y: 0, width: 0.2, height: 0.2 } }] });
+
+    await expect(scanVideo(new Blob(["video"]))).resolves.toEqual({
+      findings: [{
+        type: "phone",
+        startTimestamp: 1,
+        endTimestamp: 1,
+        frames: [{ timestamp: 1, boxes: [{ x: 0, y: 0, width: 0.2, height: 0.2 }] }],
+      }],
+      failures: [{ timestamp: 0, error: "Scanner unavailable" }],
+    });
+    expect(scanImage).toHaveBeenNthCalledWith(1, firstBlob, { allowExternalAI: false, saveHistory: false });
+    expect(scanImage).toHaveBeenNthCalledWith(2, secondBlob, { allowExternalAI: false, saveHistory: false });
+  });
+});
