@@ -190,32 +190,37 @@ export default function VideoScanner({ disabled = false }) {
               ))}
               {result.findings.length > 0 && (
                 <ul>
-                  {result.findings.map((finding, index) => (
-                    <li key={`${finding.type}-${finding.startTimestamp}-${index}`}>
-                      <button
-                        type="button"
-                        className={`video-finding${selectedIndex === index ? " selected" : ""}`}
-                        aria-label={fill(t.findingAria, {
-                          type: typeLabel(historyText(language), finding.type),
-                          start: finding.startTimestamp,
-                          end: finding.endTimestamp,
-                        })}
-                        aria-pressed={selectedIndex === index}
-                        onClick={() => selectFinding(index, finding)}
-                      >
-                        {thumbnailUrls[index] && (
-                          <img className="video-finding-thumbnail" src={thumbnailUrls[index]} alt="" />
-                        )}
-                        <span className="video-finding-copy">
-                          <span>{typeLabel(historyText(language), finding.type)}</span>
-                          <bdi>{fill(t.timeRange, {
+                  {result.findings.map((finding, index) => {
+                    const label = finding.suggested
+                      ? t.possibleScreen
+                      : typeLabel(historyText(language), finding.type);
+                    return (
+                      <li key={`${finding.type}-${finding.startTimestamp}-${index}`}>
+                        <button
+                          type="button"
+                          className={`video-finding${selectedIndex === index ? " selected" : ""}`}
+                          aria-label={fill(t.findingAria, {
+                            type: label,
                             start: finding.startTimestamp,
                             end: finding.endTimestamp,
-                          })}</bdi>
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                          })}
+                          aria-pressed={selectedIndex === index}
+                          onClick={() => selectFinding(index, finding)}
+                        >
+                          {thumbnailUrls[index] && (
+                            <img className="video-finding-thumbnail" src={thumbnailUrls[index]} alt="" />
+                          )}
+                          <span className="video-finding-copy">
+                            <span>{label}</span>
+                            <bdi>{fill(t.timeRange, {
+                              start: finding.startTimestamp,
+                              end: finding.endTimestamp,
+                            })}</bdi>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
 
@@ -226,7 +231,6 @@ export default function VideoScanner({ disabled = false }) {
                     {result.failures.map((failure, index) => (
                       <li key={`${failure.timestamp}-${index}`}>
                         {fill(t.frameFailure, { timestamp: failure.timestamp })}
-                        <small className="video-failure-detail">{failure.error}</small>
                       </li>
                     ))}
                   </ul>

@@ -77,6 +77,29 @@ describe("groupVideoFindings", () => {
 
     expect(result.findings[0].thumbnail).toBe(firstThumbnail);
   });
+
+  it("keeps possible screens separate from confirmed screens", () => {
+    const result = groupVideoFindings([
+      { timestamp: 0, findings: [{ type: "screen", suggested: true }] },
+      { timestamp: 1, findings: [{ type: "screen" }] },
+    ]);
+
+    expect(result.findings).toEqual([
+      {
+        type: "screen",
+        suggested: true,
+        startTimestamp: 0,
+        endTimestamp: 0,
+        frames: [{ timestamp: 0, boxes: [null] }],
+      },
+      {
+        type: "screen",
+        startTimestamp: 1,
+        endTimestamp: 1,
+        frames: [{ timestamp: 1, boxes: [null] }],
+      },
+    ]);
+  });
 });
 
 describe("videoResultStatuses", () => {

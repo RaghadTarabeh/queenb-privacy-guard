@@ -21,23 +21,31 @@ export function groupVideoFindings(frameResults) {
 
     const boxesByType = new Map();
     for (const finding of result.findings) {
-      if (!boxesByType.has(finding.type)) boxesByType.set(finding.type, []);
-      boxesByType.get(finding.type).push(finding.box ?? null);
+      const suggested = finding.suggested === true;
+      const key = `${finding.type}:${suggested}`;
+      if (!boxesByType.has(key)) boxesByType.set(key, { type: finding.type, suggested, boxes: [] });
+      boxesByType.get(key).boxes.push(finding.box ?? null);
     }
 
-    for (const [type, group] of activeGroups) {
-      if (group.endTimestamp + 1 !== result.timestamp || !boxesByType.has(type)) {
-        activeGroups.delete(type);
+    for (const [key, group] of activeGroups) {
+      if (group.endTimestamp + 1 !== result.timestamp || !boxesByType.has(key)) {
+        activeGroups.delete(key);
       }
     }
 
-    for (const [type, boxes] of boxesByType) {
-      let group = activeGroups.get(type);
+    for (const [key, { type, suggested, boxes }] of boxesByType) {
+      let group = activeGroups.get(key);
       if (!group || group.endTimestamp + 1 !== result.timestamp) {
-        group = { type, startTimestamp: result.timestamp, endTimestamp: result.timestamp, frames: [] };
+        group = {
+          type,
+          ...(suggested && { suggested: true }),
+          startTimestamp: result.timestamp,
+          endTimestamp: result.timestamp,
+          frames: [],
+        };
         if (result.thumbnail) group.thumbnail = result.thumbnail;
         findings.push(group);
-        activeGroups.set(type, group);
+        activeGroups.set(key, group);
       } else {
         group.endTimestamp = result.timestamp;
       }

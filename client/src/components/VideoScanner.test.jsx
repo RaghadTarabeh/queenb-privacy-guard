@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const hooks = vi.hoisted(() => ({ cursor: 0, values: [] }));
+const hooks = vi.hoisted(() => ({ cursor: 0, values: [], language: "en" }));
 
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal();
@@ -24,7 +24,7 @@ vi.mock("react", async (importOriginal) => {
     },
   };
 });
-vi.mock("../context/LanguageContext.jsx", () => ({ useLanguage: () => ({ language: "en" }) }));
+vi.mock("../context/LanguageContext.jsx", () => ({ useLanguage: () => ({ language: hooks.language }) }));
 vi.mock("../utils/videoScan.js", () => ({
   scanVideo: vi.fn(),
   videoResultStatuses: () => [],
@@ -52,9 +52,16 @@ function boxCount(tree) {
   return elements(tree).filter(node => node.props?.className === "video-detection-box").length;
 }
 
+function textContent(node) {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textContent).join("");
+  return node?.props?.children ? textContent(node.props.children) : "";
+}
+
 beforeEach(() => {
   hooks.cursor = 0;
   hooks.values = [];
+  hooks.language = "en";
   vi.resetAllMocks();
   vi.stubGlobal("URL", {
     createObjectURL: vi.fn(() => "blob:video"),
@@ -106,4 +113,51 @@ it("shows boxes only after selection and clears them on play, seek, or a new vid
     currentTarget: { files: [file], value: "video" },
   });
   expect(boxCount(renderScanner())).toBe(0);
+});
+
+it("labels suggested screens as possible findings visibly and accessibly", async () => {
+  hooks.language = "he";
+  scanVideo.mockResolvedValue({
+    findings: [{
+      type: "screen",
+      suggested: true,
+      startTimestamp: 0,
+      endTimestamp: 0,
+      frames: [{ timestamp: 0, boxes: [null] }],
+    }],
+    failures: [],
+    successfulFrameCount: 1,
+    cancelled: false,
+  });
+  const tree = renderScanner();
+  await element(tree, node => node.type === "input").props.onChange({
+    currentTarget: { files: [new Blob(["video"], { type: "video/mp4" })], value: "video" },
+  });
+  const button = element(renderScanner(), node =>
+    node.type === "button" && node.props?.className?.startsWith("video-finding"));
+
+  expect(textContent(button)).toContain("מסך אפשרי");
+  expect(button.props["aria-label"]).toContain("מסך אפשרי");
+});
+
+it.each([
+  ["he", "לא ניתן היה לבדוק את הפריים בשנייה 2."],
+  ["ar", "تعذر فحص الإطار عند الثانية 2."],
+])("shows only localized frame errors in %s", async (language, translatedError) => {
+  hooks.language = language;
+  const rawError = "HTTP 500: detector private details";
+  scanVideo.mockResolvedValue({
+    findings: [],
+    failures: [{ timestamp: 2, error: rawError }],
+    successfulFrameCount: 0,
+    cancelled: false,
+  });
+  const tree = renderScanner();
+  await element(tree, node => node.type === "input").props.onChange({
+    currentTarget: { files: [new Blob(["video"], { type: "video/mp4" })], value: "video" },
+  });
+  const output = textContent(renderScanner());
+
+  expect(output).toContain(translatedError);
+  expect(output).not.toContain(rawError);
 });

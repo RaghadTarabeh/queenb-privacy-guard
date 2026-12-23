@@ -1,4 +1,5 @@
-const MAX_VIDEO_DURATION_SECONDS = 15;
+const MAX_VIDEO_DURATION_SECONDS = 15.5;
+const MAX_SAMPLED_FRAMES = 15;
 
 export function getFrameTimestamps(duration) {
   if (!Number.isFinite(duration) || duration <= 0) {
@@ -7,7 +8,7 @@ export function getFrameTimestamps(duration) {
   if (duration > MAX_VIDEO_DURATION_SECONDS) {
     throw new Error("Videos longer than 15 seconds are not supported.");
   }
-  return Array.from({ length: Math.ceil(duration) }, (_, second) => second);
+  return Array.from({ length: Math.min(Math.ceil(duration), MAX_SAMPLED_FRAMES) }, (_, second) => second);
 }
 
 function abortError() {

@@ -11,11 +11,17 @@ describe("getFrameTimestamps", () => {
     expect(getFrameTimestamps(duration)).toEqual(expected);
   });
 
-  it.each([0, -1, Infinity, NaN])("rejects an unreadable duration: %s", (duration) => {
-    expect(() => getFrameTimestamps(duration)).toThrow("no readable duration");
+  it.each([15, 15.04, 15.5])("accepts %s seconds and samples no more than 15 frames", (duration) => {
+    expect(getFrameTimestamps(duration)).toEqual(
+      Array.from({ length: 15 }, (_, second) => second),
+    );
   });
 
-  it("rejects videos longer than 15 seconds", () => {
-    expect(() => getFrameTimestamps(15.01)).toThrow("longer than 15 seconds");
+  it("rejects a video longer than 15.5 seconds", () => {
+    expect(() => getFrameTimestamps(15.6)).toThrow("longer than 15 seconds");
+  });
+
+  it.each([0, -1, Infinity, NaN])("rejects an unreadable duration: %s", (duration) => {
+    expect(() => getFrameTimestamps(duration)).toThrow("no readable duration");
   });
 });

@@ -75,7 +75,9 @@ export async function createScan(req, res, next) {
 
     // 4. Optional anonymous category summary. The only request data stored is her anonymous
     //    history ID, and only when she turned history on.
-    const scanId = await saveSummary(report, Scan, isDBConnected, undefined, req.historyClientId);
+    const scanId = req.body?.saveHistory === "false"
+      ? undefined
+      : await saveSummary(report, Scan, isDBConnected, undefined, req.historyClientId);
     if (scanId) report.scanId = scanId;
 
     res.json(report);
