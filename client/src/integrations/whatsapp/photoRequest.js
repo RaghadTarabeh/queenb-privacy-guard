@@ -28,11 +28,34 @@ export function saveAutoCheck(on, storage = globalThis.localStorage) {
   }
 }
 
-// Only a finished check without findings may attach a photo with no question.
+// A finished check without findings. It is not a promise that the photo is safe.
 export function isCleanReport(report) {
   const people = report?.metadata?.peopleDetection;
   return report?.riskLevel === "safe" && report.findings.length === 0 &&
     (people == null || (people.face === "ok" && people.person === "ok"));
+}
+
+// A possible screen the user has not covered yet.
+export const isPendingSuggestion = (area) => area.suggested === true && area.blurred === false;
+
+export function coverSuggestions(areas) {
+  return areas.map((area) => (isPendingSuggestion(area) ? { ...area, blurred: true } : area));
+}
+
+function sameArea(a, b) {
+  if (a.findingType !== b.findingType) return false;
+  const width = Math.min(a.box.x + a.box.width, b.box.x + b.box.width) - Math.max(a.box.x, b.box.x);
+  const height = Math.min(a.box.y + a.box.height, b.box.y + b.box.height) - Math.max(a.box.y, b.box.y);
+  if (width <= 0 || height <= 0) return false;
+  const shared = width * height;
+  return shared / (a.box.width * a.box.height + b.box.width * b.box.height - shared) > 0.6;
+}
+
+// After another check: every covered area stays, and only new detections are added.
+export function keepUserAreas(current, detected) {
+  const kept = current.filter((area) => area.blurred !== false)
+    .map((area) => ({ ...area, id: `kept-${area.id}` }));
+  return [...detected.filter((area) => !kept.some((other) => sameArea(area, other))), ...kept];
 }
 
 // PNG and WebP can be transparent, and JPEG would turn that black.

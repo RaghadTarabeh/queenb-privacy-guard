@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { iou } from "./geometry.js";
 import { models, verifiedBytes } from "./modelFiles.js";
-import { side, decode } from "./peopleGeometry.js";
+import { side, decode, decodeScreens } from "./peopleGeometry.js";
 
 export async function preparePeopleImage(buffer, contentSide = side) {
   return sharp(buffer).rotate().resize(contentSide, contentSide, { fit: "inside" })
@@ -54,9 +54,10 @@ export function combinePeople(primary, extra) {
   return result;
 }
 
-async function infer(session, type, image, margin, top) {
+async function infer(session, type, image, margin, top, onOutput) {
   const output = await session(image);
   try {
+    onOutput?.(output);
     return decode(type, output, image.info, margin, margin ? top : 0);
   } finally {
     for (const tensor of Object.values(output)) tensor.dispose?.();
@@ -68,6 +69,7 @@ export function createPeopleDetector(load = initialize, prepare = preparePeopleI
   let active = false;
   async function run(buffer, { padding = 0.08, forehead = 0.10, multiScale = true, timings } = {}) {
     const findings = [], coverage = {};
+    let screens = [];
     // Never queue uploaded buffers. Overload is explicitly reported to the caller.
     if (active) return { findings, coverage: { face: "busy", person: "busy" } };
     active = true;
@@ -83,7 +85,9 @@ export function createPeopleDetector(load = initialize, prepare = preparePeopleI
           const margin = Number.isFinite(padding) ? Math.min(0.25, Math.max(0, padding)) : 0.08;
           const top = Number.isFinite(forehead) ? Math.min(0.25, Math.max(0, forehead)) : 0.10;
           const session = sessions.get(type);
-          const primary = await infer(session, type, image, margin, top);
+          // The person model also knows screens. Reading them costs no second run.
+          const primary = await infer(session, type, image, margin, top,
+            type === "person" ? output => { screens = decodeScreens(output, image.info); } : undefined);
           findings.push(...primary);
           const faces = findings.filter(f => f.type === "face").length;
           // A second scale is a proposal source only. Never infer a body from a face.
@@ -98,7 +102,7 @@ export function createPeopleDetector(load = initialize, prepare = preparePeopleI
           coverage[type] = err?.code === "ENOENT" ? "missing" : "failed";
         }
       }
-      return { findings, coverage };
+      return screens.length ? { findings, coverage, screens } : { findings, coverage };
     } finally {
       active = false;
     }

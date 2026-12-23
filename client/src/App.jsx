@@ -23,6 +23,8 @@ export function createDetectedAreas(
   const normalizedSkipTypes = Array.isArray(skipTypes) ? skipTypes : DEFAULT_SETTINGS.skipTypes;
   return findings
     .filter((finding) => finding.box)
+    // Suggestions go first, so a large one lies under the confirmed areas.
+    .sort((a, b) => Number(b.suggested === true) - Number(a.suggested === true))
     .map((finding, index) => ({
       id: `auto-${index}`,
       box: finding.box,
@@ -30,7 +32,9 @@ export function createDetectedAreas(
       findingType: finding.type,
       source: "auto",
       level,
-      blurred: !normalizedSkipTypes.includes(finding.type),
+      // A suggestion covers nothing until the user accepts it.
+      blurred: !finding.suggested && !normalizedSkipTypes.includes(finding.type),
+      ...(finding.suggested && { suggested: true }),
       ...(Number.isFinite(finding.confidence) && { confidence: finding.confidence }),
     }));
 }

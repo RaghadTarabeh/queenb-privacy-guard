@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   clearAllAreaHistory, createDetectedAreas, pushAreaHistory, undoAreaHistory,
 } from "../../App.jsx";
-import { scanImage } from "../../api/scanApi.js";
+import { getServerInfo, scanImage } from "../../api/scanApi.js";
 import ImagePreview from "../../components/ImagePreview.jsx";
 import LanguageSelector from "../../components/LanguageSelector.jsx";
 import Logo from "../../components/Logo.jsx";
@@ -12,7 +12,8 @@ import { useLanguage } from "../../context/LanguageContext.jsx";
 import { BLUR_LEVELS, drawWithBlur } from "../../utils/blur.js";
 import { historyText, typeLabel } from "../../utils/historyTranslations.js";
 import {
-  isCleanReport, isProtected, protectedFormat, readAutoCheck, saveAutoCheck,
+  coverSuggestions, isCleanReport, isPendingSuggestion, isProtected, keepUserAreas, protectedFormat,
+  readAutoCheck, saveAutoCheck,
 } from "./photoRequest.js";
 import { whatsappTranslations } from "./translations.js";
 
@@ -29,8 +30,9 @@ async function createProtectedFile(url, areas, type) {
 }
 
 // status: "ask" -> "scanning" -> "done" or "failed". The photo is sent to our server only after
-// the user presses the check button or has turned automatic checks on. The online AI check is
-// never requested here.
+// the user presses the check button or has turned automatic checks on. No result, error or
+// timeout attaches a photo: that takes one of the buttons at the bottom.
+// The online AI check needs a new tick for every request. The tick is never stored.
 export default function WhatsAppPanel({ file, onChoose }) {
   const { language } = useLanguage();
   const t = whatsappTranslations[language];
@@ -42,6 +44,10 @@ export default function WhatsAppPanel({ file, onChoose }) {
   const [history, setHistory] = useState([]);
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [visionAvailable, setVisionAvailable] = useState(false);
+  const [allowOnline, setAllowOnline] = useState(false);
+  const [onlineFailed, setOnlineFailed] = useState(false);
+  const editorRef = useRef(null);
   const titleRef = useRef(null);
   const scanRef = useRef(null);
 
@@ -52,6 +58,7 @@ export default function WhatsAppPanel({ file, onChoose }) {
   }, [file]);
 
   useEffect(() => {
+    getServerInfo().then((info) => setVisionAvailable(info.visionAvailable));
     if (auto) check();
     else titleRef.current?.focus();
     return () => scanRef.current?.abort();
@@ -73,30 +80,28 @@ export default function WhatsAppPanel({ file, onChoose }) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onChoose]);
 
-  async function check() {
+  async function check(online = false) {
     const controller = new AbortController();
     scanRef.current = controller;
     setStatus("scanning");
+    setOnlineFailed(false);
+    setAllowOnline(false); // one tick, one request
     try {
       // The browser blocks this frame from uploading a file that was picked on WhatsApp's page,
       // so a copy from memory is sent. The original file name stays private.
       const copy = new File([await file.arrayBuffer()], "photo", { type: file.type });
-      const result = await scanImage(copy, { signal: controller.signal });
-      if (auto && isCleanReport(result)) {
-        onChoose({ action: "clean" });
-        return;
-      }
-      setReport(result);
+      const result = await scanImage(copy, { signal: controller.signal, allowExternalAI: online });
+      setReport({ ...result, visionRequested: online });
       // Every detected area starts fully covered. The user can change each one.
-      // Areas drawn by hand after a failed check are kept.
-      setAreas((drawn) => [
-        ...drawn.map((area, index) => ({ ...area, id: `kept-${index}` })),
-        ...createDetectedAreas(result.findings, BLUR_LEVELS.SOLID, []),
-      ]);
+      // A second check never removes what the user already covered.
+      setAreas((current) => keepUserAreas(current, createDetectedAreas(result.findings, BLUR_LEVELS.SOLID, [])));
       setHistory([]);
       setStatus("done");
     } catch {
-      if (!controller.signal.aborted) setStatus("failed");
+      if (controller.signal.aborted) return;
+      // The local result stays valid when only the online check failed.
+      setOnlineFailed(online);
+      setStatus(online && report ? "done" : "failed");
     }
   }
 
@@ -122,9 +127,19 @@ export default function WhatsAppPanel({ file, onChoose }) {
   }
 
   const reviewing = status === "done" || status === "failed";
-  const foundTypes = [...new Set(report?.findings.map((finding) => finding.type))]
+  const suggestions = areas.filter(isPendingSuggestion);
+  const foundTypes = [...new Set(report?.findings.filter((finding) => !finding.suggested).map((finding) => finding.type))]
     .map((type) => typeLabel(historyText(language), type));
   const hasGps = report?.findings.some((finding) => finding.type === "gps");
+
+  function change(next) {
+    apply(pushAreaHistory(areas, history, next));
+  }
+
+  function goToEditor() {
+    editorRef.current?.scrollIntoView({ block: "start" });
+    editorRef.current?.focus();
+  }
 
   return (
     <main className="app wa-panel">
@@ -154,15 +169,44 @@ export default function WhatsAppPanel({ file, onChoose }) {
         </div>
       )}
       {status === "failed" && <p className="wa-warning" role="alert">{t.failed}</p>}
+      {onlineFailed && <p className="wa-warning" role="alert">{t.onlineFailed}</p>}
+      {status === "done" && isCleanReport(report) && (
+        <div className="wa-clean" role="status">
+          <strong>{t.nothingFound}</strong>
+          <p>{t.nothingFoundReview}</p>
+        </div>
+      )}
+      {reviewing && suggestions.length > 0 && (
+        <div className="wa-suggestion" role="status">
+          <strong>{suggestions.length === 1 ? t.screen : t.screens.replace("{count}", suggestions.length)}</strong>
+          <p>{t.screenInfo}</p>
+          <div>
+            <button type="button" className="primary" onClick={() => change(coverSuggestions(areas))}>
+              {suggestions.length === 1 ? t.coverScreen : t.coverScreens}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => { change(areas.filter((area) => !isPendingSuggestion(area))); goToEditor(); }}
+            >
+              {t.adjustScreen}
+            </button>
+            <button type="button" onClick={() => change(areas.filter((area) => !isPendingSuggestion(area)))}>
+              {t.ignoreScreen}
+            </button>
+          </div>
+        </div>
+      )}
 
       {reviewing && (
         <>
+          <p className="wa-note wa-draw" ref={editorRef} tabIndex={-1}>{t.draw}</p>
           {url && (
             <ImagePreview
               imageUrl={url}
               areas={areas}
               defaultLevel={BLUR_LEVELS.SOLID}
-              onAreasChange={(next) => apply(pushAreaHistory(areas, history, next))}
+              onAreasChange={change}
               onUndo={() => apply(undoAreaHistory(areas, history))}
               onClearAll={() => apply(clearAllAreaHistory(areas, history))}
               canUndo={history.length > 0}
@@ -170,7 +214,18 @@ export default function WhatsAppPanel({ file, onChoose }) {
           )}
           {hasGps && <p className="wa-note">{t.gps}</p>}
           {report && <RiskReport report={report} />}
-          <p className="wa-note">{t.canMiss}</p>
+          {!isCleanReport(report) && <p className="wa-note">{t.canMiss}</p>}
+          {visionAvailable && (
+            <div className="wa-online">
+              <label>
+                <input type="checkbox" checked={allowOnline} onChange={(event) => setAllowOnline(event.target.checked)} />
+                <span><strong>{t.online}</strong><small>{t.onlineConsent}</small></span>
+              </label>
+              <button type="button" className="secondary" disabled={!allowOnline} onClick={() => check(true)}>
+                {t.onlineCheck}
+              </button>
+            </div>
+          )}
         </>
       )}
 
@@ -185,9 +240,12 @@ export default function WhatsAppPanel({ file, onChoose }) {
 
       <div className="wa-actions">
         {(status === "ask" || status === "failed") && (
-          <button type="button" className={status === "ask" ? "primary" : "secondary"} onClick={check}>
+          <button type="button" className={status === "ask" ? "primary" : "secondary"} onClick={() => check()}>
             {status === "ask" ? t.check : t.retry}
           </button>
+        )}
+        {reviewing && !areas.some((area) => area.blurred !== false) && (
+          <button type="button" className="secondary" onClick={goToEditor}>{t.protectMyself}</button>
         )}
         {reviewing && (
           <button

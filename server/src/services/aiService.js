@@ -56,7 +56,14 @@ export async function analyzeImage(buffer, mimeType, allowExternalAI = false, co
         if (failure) throw failure.reason;
         const [textFindings, codeFindings, objectFindings, people] = results.map(r => r.value);
         Object.assign(coverage, people.coverage);
-        return mergeFindings([...codeFindings, ...textFindings, ...people.findings], objectFindings);
+        const screens = people.screens ?? [];
+        const screenText = screens.length ? await readScreenText(buffer, screens) : [];
+        const found = mergeFindings([
+          ...codeFindings, ...textFindings,
+          ...screenText.filter(s => !textFindings.some(f => f.type === s.type && iou(f.box, s.box) > 0.3)),
+          ...people.findings,
+        ], objectFindings);
+        return [...found, ...suggestScreens(screens, objectFindings)];
       } finally {
         activeScans--;
       }
@@ -64,6 +71,23 @@ export async function analyzeImage(buffer, mimeType, allowExternalAI = false, co
     default:
       throw new Error(`Unknown AI_PROVIDER: ${PROVIDER}`);
   }
+}
+
+// An extra look, loaded only for a photo with a screen. A failure must not lose other findings.
+async function readScreenText(buffer, screens) {
+  try {
+    const { readScreens } = await import("./screenService.js");
+    return await readScreens(buffer, screens);
+  } catch {
+    return [];
+  }
+}
+
+// A device was recognized, but nobody read it. The user decides whether to cover it.
+// The online check may already have reported the same screen as a real finding.
+export function suggestScreens(screens, objects = []) {
+  return screens.filter(s => !objects.some(o => o.type === "screen" && iou(o.box, s.box) > 0.3))
+    .map(({ box, confidence }) => ({ type: "screen", box, confidence, suggested: true }));
 }
 
 // Fake results so the Frontend team can build the UI before the real AI is ready.

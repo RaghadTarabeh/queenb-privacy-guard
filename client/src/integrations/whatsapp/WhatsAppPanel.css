@@ -7,6 +7,18 @@
 .wa-auto { display: flex; align-items: center; gap: 10px; margin-block: 12px; cursor: pointer; }
 .wa-auto input { flex: none; width: 18px; height: 18px; accent-color: var(--purple); }
 
+.wa-clean, .wa-suggestion, .wa-online { margin-block: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.wa-clean p, .wa-suggestion p { margin: 4px 0 0; line-height: 1.5; }
+.wa-suggestion { border-color: var(--medium); }
+.wa-suggestion strong { color: var(--medium); }
+.wa-suggestion > div { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 10px; }
+.wa-suggestion button { flex: 1 1 auto; }
+.wa-draw:focus { outline: 2px solid var(--purple); outline-offset: 4px; border-radius: 4px; }
+.wa-online { display: grid; gap: 10px; }
+.wa-online label { display: flex; gap: 10px; cursor: pointer; }
+.wa-online input { flex: none; width: 18px; height: 18px; accent-color: var(--purple); }
+.wa-online small { display: block; margin-block-start: 4px; color: var(--muted); line-height: 1.5; }
+
 /* Sized by the photo, so the scan line moves over the photo only and nothing is clipped. */
 .wa-panel .scan-preview { width: fit-content; max-width: 100%; margin: 14px auto 0; }
 .wa-panel .scan-preview img { width: auto; max-width: 100%; max-height: max(80px, calc(100vh - 230px)); }

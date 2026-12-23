@@ -97,8 +97,10 @@ Then `chrome://extensions` → **Developer mode** → **Load unpacked** → choo
 (The server must be running.)
 
 ### WhatsApp Web (experimental)
-On `https://web.whatsapp.com`, the extension checks one photo chosen with the attachment button and warns you before you send it if it finds something sensitive. You can cover it or attach it as it is, and you press Send yourself. Automatic checks are off until you turn them on in the panel. If a check fails, the photo is not blocked.
+On `https://web.whatsapp.com`, the extension holds one photo chosen with the attachment button and opens a review panel. You can cover areas, use the original or cancel, and you press Send yourself. The panel also opens when nothing was found, because checks can miss things. Automatic checks are off until you turn them on in the panel. If a check or the panel fails, WhatsApp gets the photo only after you choose to attach it.
 
+- A laptop, monitor or phone in the photo is suggested as a possible private screen. Nothing is covered until you accept.
+- The online AI check appears only when the server offers it, and needs your consent for every photo.
 - Drag and drop, paste and several photos at once are **not** checked.
 - Protection is not guaranteed: WhatsApp can change its page at any time.
 - The page scripts are in `client/public/whatsapp/`, and the panel is in `client/src/integrations/whatsapp/`.

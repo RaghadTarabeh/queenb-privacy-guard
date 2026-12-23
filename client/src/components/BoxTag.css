@@ -25,3 +25,9 @@
 .box-tag[data-crowded] { visibility: hidden; }
 .box:hover, .box:focus-visible { z-index: 2; }
 .box:hover .box-tag, .box:focus-visible .box-tag { visibility: visible; }
+
+/* A suggestion looks different from a finding. It can cover half the photo, so only its tag
+   takes clicks: the areas inside it stay reachable and a new area can be drawn over it. */
+.box.is-suggested { pointer-events: none; }
+.box.is-suggested.is-marked { border: 2px dashed var(--medium); }
+.box.is-suggested .box-tag { bottom: auto; top: 0; pointer-events: auto; background: var(--medium); color: #111; }
