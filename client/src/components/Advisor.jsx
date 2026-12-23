@@ -1,6 +1,7 @@
 import { useState, useEffect, useId } from "react";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { advisorTranslations } from "../utils/advisorTranslations.js";
+import { appText, findingAdvice, findingLabel } from "../utils/appTranslations.js";
 import { getAdvisorAdvice } from "../api/advisorApi.js";
 import "./Advisor.css";
 import SupportCard from "./SupportCard.jsx";
@@ -265,7 +266,7 @@ export default function Advisor({ report }) {
 
             const recommendation =
               item?.recommendation ||
-              (typeof finding.tip === "string"
+              findingAdvice(language, typeof finding.tip === "string"
                 ? finding.tip.replace(coverageNotice, "").trim()
                 : "");
 
@@ -283,7 +284,7 @@ export default function Advisor({ report }) {
                   </div>
 
                   <h3 id={titleId} dir="auto">
-                    {item?.title || finding.label}
+                    {item?.title || findingLabel(language, finding)}
                   </h3>
 
                   <span
@@ -293,7 +294,7 @@ export default function Advisor({ report }) {
                       name={severity === "low" ? "info" : "warning"}
                     />
                     {t.riskLevel}:{" "}
-                    {t[finding.severity] || finding.severity}
+                    {severity === "unknown" ? appText(language).unrated : t[severity]}
                   </span>
 
                   <button
