@@ -81,6 +81,7 @@ export async function scanImage(file, {
   const formData = new FormData();
   formData.append("image", file);
   if (allowExternalAI === true) formData.append("allowExternalAI", "true");
+  if (saveHistory === false) formData.append("saveHistory", "false");
 
   // Linked by hand: AbortSignal.any is missing in older Safari versions.
   const request = new AbortController();

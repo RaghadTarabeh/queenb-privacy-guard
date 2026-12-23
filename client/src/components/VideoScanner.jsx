@@ -11,6 +11,7 @@ export default function VideoScanner({ disabled = false }) {
   const controllerRef = useRef(null);
   const operationRef = useRef(0);
   const objectUrlRef = useRef(null);
+  const findingSeekTimestampRef = useRef(null);
   const [videoUrl, setVideoUrl] = useState(null);
   const [result, setResult] = useState(null);
   const [selectedIndex, setSelectedIndex] = useState(-1);
@@ -53,6 +54,7 @@ export default function VideoScanner({ disabled = false }) {
     objectUrlRef.current = nextUrl;
     setVideoUrl(nextUrl);
     setResult(null);
+    findingSeekTimestampRef.current = null;
     setSelectedIndex(-1);
     setCurrentTimestamp(0);
     setProgress({ phase: "extracting", completed: 0, total: 0 });
@@ -67,8 +69,6 @@ export default function VideoScanner({ disabled = false }) {
       });
       if (operation !== operationRef.current) return;
       setResult(nextResult);
-      setSelectedIndex(nextResult.findings.length ? 0 : -1);
-      setCurrentTimestamp(nextResult.findings[0]?.startTimestamp ?? 0);
     } catch (scanError) {
       if (operation !== operationRef.current) return;
       setError(scanError.message === "Videos longer than 15 seconds are not supported."
@@ -94,8 +94,22 @@ export default function VideoScanner({ disabled = false }) {
     setCurrentTimestamp(finding.startTimestamp);
     if (videoRef.current) {
       videoRef.current.pause();
+      findingSeekTimestampRef.current = finding.startTimestamp;
       videoRef.current.currentTime = finding.startTimestamp;
     }
+  }
+
+  function clearSelectedFinding() {
+    findingSeekTimestampRef.current = null;
+    setSelectedIndex(-1);
+  }
+
+  function handleSeeking() {
+    const expectedTimestamp = findingSeekTimestampRef.current;
+    findingSeekTimestampRef.current = null;
+    if (expectedTimestamp !== null &&
+        Math.abs(videoRef.current.currentTime - expectedTimestamp) < 0.001) return;
+    setSelectedIndex(-1);
   }
 
   function handleTimeUpdate() {
@@ -150,6 +164,8 @@ export default function VideoScanner({ disabled = false }) {
               src={videoUrl}
               controls
               aria-label={t.player}
+              onPlay={clearSelectedFinding}
+              onSeeking={handleSeeking}
               onTimeUpdate={handleTimeUpdate}
             />
             {currentBoxes.map((box, index) => (

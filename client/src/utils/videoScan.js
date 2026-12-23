@@ -1,4 +1,5 @@
 import { scanImage } from "../api/scanApi.js";
+import { incompleteCoverage, isIncompleteWarning } from "../components/RiskReport.jsx";
 import { extractVideoFrames } from "./videoFrames.js";
 
 function failureMessage(error) {
@@ -52,7 +53,7 @@ export function videoResultStatuses(result) {
   if (result.cancelled) statuses.push("cancelled");
   if (result.successfulFrameCount === 0) {
     if (result.failures.length || !result.cancelled) statuses.push("couldNotCheck");
-  } else if (result.failures.length) {
+  } else if (result.failures.length || result.incomplete) {
     statuses.push("partial");
   } else if (!result.cancelled && !result.findings.length) {
     statuses.push("none");
@@ -74,6 +75,7 @@ export async function scanVideo(file, { signal, onProgress } = {}) {
 
   const frameResults = [];
   let cancelled = false;
+  let incomplete = false;
   onProgress?.({ phase: "scanning", completed: 0, total: frames.length });
 
   for (const [index, { timestamp, blob }] of frames.entries()) {
@@ -85,7 +87,14 @@ export async function scanVideo(file, { signal, onProgress } = {}) {
       const options = { allowExternalAI: false, saveHistory: false };
       if (signal) options.signal = signal;
       const report = await scanImage(blob, options);
-      frameResults.push({ timestamp, findings: report.findings, thumbnail: blob });
+      const coverage = incompleteCoverage(report);
+      if (coverage.peopleIncomplete || coverage.visionIncomplete ||
+          report.findings.some(isIncompleteWarning)) incomplete = true;
+      frameResults.push({
+        timestamp,
+        findings: report.findings.filter(finding => !isIncompleteWarning(finding)),
+        thumbnail: blob,
+      });
     } catch (error) {
       if (signal?.aborted) {
         cancelled = true;
@@ -96,9 +105,11 @@ export async function scanVideo(file, { signal, onProgress } = {}) {
     onProgress?.({ phase: "scanning", completed: index + 1, total: frames.length });
   }
 
-  return {
+  const result = {
     ...groupVideoFindings(frameResults),
     successfulFrameCount: frameResults.filter((result) => !Object.hasOwn(result, "error")).length,
     cancelled,
   };
+  if (incomplete) result.incomplete = true;
+  return result;
 }

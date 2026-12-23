@@ -93,6 +93,30 @@ describe("videoResultStatuses", () => {
 });
 
 describe("scanVideo", () => {
+  it("marks incomplete frames partial, omits the warning, and keeps real findings", async () => {
+    const box = { x: 0.1, y: 0.2, width: 0.3, height: 0.4 };
+    extractVideoFrames.mockResolvedValue([
+      { timestamp: 0, blob: new Blob(["frame"], { type: "image/jpeg" }) },
+    ]);
+    scanImage.mockResolvedValue({
+      riskLevel: "high",
+      metadata: { peopleDetection: { face: "failed", person: "ok" } },
+      findings: [
+        { type: "other", label: "Incomplete scan", tip: "Some checks were incomplete." },
+        { type: "phone", box },
+      ],
+    });
+
+    const result = await scanVideo(new Blob(["video"]));
+
+    expect(result.findings.map(finding => finding.type)).toEqual(["phone"]);
+    expect(result.incomplete).toBe(true);
+    expect(videoResultStatuses(result)).toEqual(["partial"]);
+    expect(videoResultStatuses({
+      ...result, findings: [], incomplete: true,
+    })).not.toContain("none");
+  });
+
   it("scans frames in order without history or Vision and reports failures", async () => {
     const firstBlob = new Blob(["first"], { type: "image/jpeg" });
     const secondBlob = new Blob(["second"], { type: "image/jpeg" });
