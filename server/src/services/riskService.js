@@ -32,6 +32,11 @@ const RULES = {
 export function getAllowedFindingTypes() {
   return Object.keys(RULES);
 }
+// Used for a screen that was recognized by its shape. Nothing private was confirmed on it.
+const SUGGESTED_SCREEN = {
+  severity: "low", label: "Possible screen",
+  tip: "This area may contain conversations or personal details. Cover it if it should stay private.",
+};
 const SCORE = { high: 3, medium: 2, low: 1 };
 
 function barcodeFinding(f) {
@@ -64,7 +69,7 @@ export function buildReport({ metadata, aiFindings }) {
   let reminded = false;
   for (const f of aiFindings) {
     const rule = RULES[f.type] || RULES.other;
-    const finding = f.source === "barcode" ? barcodeFinding(f) : { ...f, source: "image", ...rule };
+    const finding = f.source === "barcode" ? barcodeFinding(f) : { ...f, source: "image", ...rule, ...(f.suggested && SUGGESTED_SCREEN) };
     // A number on a sign alone is less specific than a written address.
     // Preserve high severity for an identified plaque or a full address.
     if (f.type === "house_number" && !hasAddress && !f.source) {

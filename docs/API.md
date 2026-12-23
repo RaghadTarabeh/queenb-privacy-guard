@@ -198,6 +198,7 @@ Conditional fields:
 
 - `box` contains normalized `x`, `y`, `width` and `height` relative to the oriented image. The origin is the top-left corner. Multiply horizontal values by the displayed image width and vertical values by its height. Create a blur area only when a box exists. A landmark or technical warning can lack a box.
 - `confidence` is a detector score from 0 to 1 when available. `demo: true` marks synthetic mock findings.
+- `suggested: true` appears only on a `screen` finding. A laptop, monitor or phone was recognized by its shape, and nothing private was confirmed on it. It is always `low`, labeled `Possible screen`. Show it as a suggestion and don't cover its box until the user accepts. It is omitted when the online check already reported the same screen.
 - `text` is optional. Never rely on it for display or blur. The barcode worker classifies content internally. Barcode-derived findings allow only the five common fields, `box` and `confidence`. They exclude decoded or partially masked text, domains, itinerary details, previews and internal comparison keys. Visible text outside a code can be detected separately by OCR.
 - Scan and History responses use `Cache-Control: no-store`. The scan response projects findings onto public fields and regenerates optional text from the category.
 

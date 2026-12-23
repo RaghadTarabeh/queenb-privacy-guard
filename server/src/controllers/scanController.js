@@ -17,7 +17,7 @@ const HEVC_BRANDS = new Set(["heic", "heix", "heim", "heis", "hevc", "hevx", "he
 
 // Keep detector internals and EXIF values out of the response, including
 // extra properties attached to a box. Labels and tips come from risk rules.
-function publicFinding({ type, source, severity, label, tip, box, confidence, demo, text }) {
+function publicFinding({ type, source, severity, label, tip, box, confidence, demo, suggested, text }) {
   const finding = { type, source, severity, label, tip };
   if (box) {
     const { x, y, width, height } = box;
@@ -25,6 +25,7 @@ function publicFinding({ type, source, severity, label, tip, box, confidence, de
   }
   if (Number.isFinite(confidence)) finding.confidence = confidence;
   if (demo === true) finding.demo = true;
+  if (suggested === true) finding.suggested = true;
   if (typeof text === "string") finding.text = maskText(type);
   return finding;
 }
