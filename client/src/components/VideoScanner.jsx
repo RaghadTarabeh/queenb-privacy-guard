@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "../context/LanguageContext.jsx";
 import { historyText, typeLabel, fill } from "../utils/historyTranslations.js";
-import { scanVideo } from "../utils/videoScan.js";
+import { scanVideo, videoResultStatuses } from "../utils/videoScan.js";
 import { uiTranslations } from "../utils/uiTranslations.js";
 
 export default function VideoScanner({ disabled = false }) {
@@ -19,7 +19,9 @@ export default function VideoScanner({ disabled = false }) {
   const [isScanning, setIsScanning] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [error, setError] = useState("");
+  const [thumbnailUrls, setThumbnailUrls] = useState([]);
   const selectedFinding = result?.findings[selectedIndex];
+  const resultStatuses = result ? videoResultStatuses(result) : [];
   const currentBoxes = selectedFinding?.frames
     .find((frame) => frame.timestamp === currentTimestamp)?.boxes.filter(Boolean) ?? [];
 
@@ -28,6 +30,14 @@ export default function VideoScanner({ disabled = false }) {
     controllerRef.current?.abort();
     if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
   }, []);
+
+  useEffect(() => {
+    const urls = (result?.findings ?? []).map((finding) => (
+      finding.thumbnail ? URL.createObjectURL(finding.thumbnail) : null
+    ));
+    setThumbnailUrls(urls);
+    return () => urls.forEach((url) => url && URL.revokeObjectURL(url));
+  }, [result]);
 
   async function handleSelect(event) {
     const file = event.currentTarget.files?.[0];
@@ -159,10 +169,9 @@ export default function VideoScanner({ disabled = false }) {
 
           {result && (
             <section className="video-findings" aria-label={t.results}>
-              {result.cancelled && <p role="status">{t.cancelled}</p>}
-              {!result.findings.length && !result.cancelled && (
-                <p>{result.successfulFrameCount === 0 ? t.couldNotCheck : t.none}</p>
-              )}
+              {resultStatuses.map((status) => (
+                <p key={status} role="status">{t[status]}</p>
+              ))}
               {result.findings.length > 0 && (
                 <ul>
                   {result.findings.map((finding, index) => (
@@ -178,11 +187,16 @@ export default function VideoScanner({ disabled = false }) {
                         aria-pressed={selectedIndex === index}
                         onClick={() => selectFinding(index, finding)}
                       >
-                        <span>{typeLabel(historyText(language), finding.type)}</span>
-                        <bdi>{fill(t.timeRange, {
-                          start: finding.startTimestamp,
-                          end: finding.endTimestamp,
-                        })}</bdi>
+                        {thumbnailUrls[index] && (
+                          <img className="video-finding-thumbnail" src={thumbnailUrls[index]} alt="" />
+                        )}
+                        <span className="video-finding-copy">
+                          <span>{typeLabel(historyText(language), finding.type)}</span>
+                          <bdi>{fill(t.timeRange, {
+                            start: finding.startTimestamp,
+                            end: finding.endTimestamp,
+                          })}</bdi>
+                        </span>
                       </button>
                     </li>
                   ))}

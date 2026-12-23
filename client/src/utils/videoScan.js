@@ -34,6 +34,7 @@ export function groupVideoFindings(frameResults) {
       let group = activeGroups.get(type);
       if (!group || group.endTimestamp + 1 !== result.timestamp) {
         group = { type, startTimestamp: result.timestamp, endTimestamp: result.timestamp, frames: [] };
+        if (result.thumbnail) group.thumbnail = result.thumbnail;
         findings.push(group);
         activeGroups.set(type, group);
       } else {
@@ -44,6 +45,19 @@ export function groupVideoFindings(frameResults) {
   }
 
   return { findings, failures };
+}
+
+export function videoResultStatuses(result) {
+  const statuses = [];
+  if (result.cancelled) statuses.push("cancelled");
+  if (result.successfulFrameCount === 0) {
+    if (result.failures.length || !result.cancelled) statuses.push("couldNotCheck");
+  } else if (result.failures.length) {
+    statuses.push("partial");
+  } else if (!result.cancelled && !result.findings.length) {
+    statuses.push("none");
+  }
+  return statuses;
 }
 
 export async function scanVideo(file, { signal, onProgress } = {}) {
@@ -71,7 +85,7 @@ export async function scanVideo(file, { signal, onProgress } = {}) {
       const options = { allowExternalAI: false, saveHistory: false };
       if (signal) options.signal = signal;
       const report = await scanImage(blob, options);
-      frameResults.push({ timestamp, findings: report.findings });
+      frameResults.push({ timestamp, findings: report.findings, thumbnail: blob });
     } catch (error) {
       if (signal?.aborted) {
         cancelled = true;

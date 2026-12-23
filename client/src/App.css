@@ -277,11 +277,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 .video-finding {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
   width: 100%;
   text-align: start;
 }
+.video-finding-thumbnail { width: 64px; height: 46px; flex: 0 0 auto; border-radius: 4px; object-fit: cover; }
+.video-finding-copy { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .video-finding.selected { border-color: var(--focus); background: var(--purple-light); }
 .video-failures { margin-block-start: var(--space-3); }
 .video-failures ul { list-style: disc; padding-inline-start: 1.25em; }

@@ -5,7 +5,7 @@ vi.mock("./videoFrames.js", () => ({ extractVideoFrames: vi.fn() }));
 
 import { scanImage } from "../api/scanApi.js";
 import { extractVideoFrames } from "./videoFrames.js";
-import { groupVideoFindings, scanVideo } from "./videoScan.js";
+import { groupVideoFindings, scanVideo, videoResultStatuses } from "./videoScan.js";
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -66,6 +66,30 @@ describe("groupVideoFindings", () => {
       failures: [{ timestamp: 1, error: "Frame scan failed" }],
     });
   });
+
+  it("keeps the thumbnail from the first frame where a grouped finding appears", () => {
+    const firstThumbnail = new Blob(["first"], { type: "image/jpeg" });
+    const laterThumbnail = new Blob(["later"], { type: "image/jpeg" });
+    const result = groupVideoFindings([
+      { timestamp: 0, findings: [{ type: "face" }], thumbnail: firstThumbnail },
+      { timestamp: 1, findings: [{ type: "face" }], thumbnail: laterThumbnail },
+    ]);
+
+    expect(result.findings[0].thumbnail).toBe(firstThumbnail);
+  });
+});
+
+describe("videoResultStatuses", () => {
+  it.each([
+    [{ findings: [], failures: [{ timestamp: 0 }], successfulFrameCount: 0, cancelled: false }, ["couldNotCheck"]],
+    [{ findings: [], failures: [{ timestamp: 0 }], successfulFrameCount: 1, cancelled: false }, ["partial"]],
+    [{ findings: [], failures: [], successfulFrameCount: 1, cancelled: false }, ["none"]],
+    [{ findings: [{ type: "face" }], failures: [], successfulFrameCount: 1, cancelled: false }, []],
+    [{ findings: [], failures: [], successfulFrameCount: 0, cancelled: true }, ["cancelled"]],
+    [{ findings: [], failures: [{ timestamp: 0 }], successfulFrameCount: 1, cancelled: true }, ["cancelled", "partial"]],
+  ])("maps scan outcome to %s", (result, expected) => {
+    expect(videoResultStatuses(result)).toEqual(expected);
+  });
 });
 
 describe("scanVideo", () => {
@@ -85,6 +109,7 @@ describe("scanVideo", () => {
         startTimestamp: 1,
         endTimestamp: 1,
         frames: [{ timestamp: 1, boxes: [{ x: 0, y: 0, width: 0.2, height: 0.2 }] }],
+        thumbnail: secondBlob,
       }],
       failures: [{ timestamp: 0, error: "Scanner unavailable" }],
       successfulFrameCount: 1,
@@ -116,6 +141,7 @@ describe("scanVideo", () => {
         startTimestamp: 0,
         endTimestamp: 0,
         frames: [{ timestamp: 0, boxes: [{ x: 0, y: 0, width: 0.5, height: 0.5 }] }],
+        thumbnail: frames[0].blob,
       }],
       failures: [],
       successfulFrameCount: 1,
