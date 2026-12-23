@@ -199,6 +199,20 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .image-preview-dialog .preview-loading { color: var(--muted); text-align: center; }
 .image-preview-dialog .actions { grid-template-columns: 1fr 1fr; }
+.image-preview-dialog .actions > button {
+  min-width: 0;
+  white-space: normal;
+}
+
+@media (max-width: 1000px) {
+  .preview > .actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .preview > .actions > button {
+    min-width: 0;
+    white-space: normal;
+  }
+}
 
 /* Consent for the online AI check */
 .uploader-wrap { display: flex; flex-direction: column; gap: 8px; }
