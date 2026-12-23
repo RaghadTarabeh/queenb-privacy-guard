@@ -71,7 +71,17 @@ export function ScanStatus({ loading, error }) {
 
 // The current API appends this notice to a tip or returns it as a standalone finding.
 const coverageNotice = "Some checks for faces or people were unavailable. Review the photo before sharing.";
-const isWarning = f => f.type === "other" && f.label === "Incomplete scan" && !f.box;
+export const isIncompleteWarning = f => f.type === "other" && f.label === "Incomplete scan" && !f.box;
+export function incompleteCoverage(report) {
+  const findings = report?.findings ?? [];
+  const metadata = report?.metadata;
+  const coverage = metadata?.peopleDetection;
+  const peopleIncomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
+    findings.some(f => typeof f.tip === "string" && f.tip.includes(coverageNotice));
+  const vision = metadata?.coverage?.vision;
+  const visionIncomplete = (report?.visionRequested === true || vision != null) && vision !== "ok";
+  return { coverage, peopleIncomplete, vision, visionIncomplete };
+}
 const priority = ["high", "medium", "low"];
 function rank(f) {
   const index = priority.indexOf(f.severity);
@@ -127,15 +137,8 @@ function FindingCard({ finding, quantity, advice }) {
 export default memo(function RiskReport({ report, loading = false }) {
   const { language } = useLanguage();
   const text = appText(language);
-  const { findings = [], riskLevel, metadata } = report ?? {};
-  const coverage = metadata?.peopleDetection;
-  const peopleIncomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
-    // The people warning always carries this notice. An online-check warning
-    // uses the same hidden label, so the label alone says nothing about people.
-    findings.some(f => typeof f.tip === "string" && f.tip.includes(coverageNotice));
-  const vision = metadata?.coverage?.vision;
-  // An older server may omit coverage. Never confirm a requested check by default.
-  const visionIncomplete = (report?.visionRequested === true || vision != null) && vision !== "ok";
+  const { findings = [], riskLevel } = report ?? {};
+  const { coverage, peopleIncomplete, vision, visionIncomplete } = incompleteCoverage(report);
   const incomplete = peopleIncomplete || visionIncomplete;
   const demo = findings.some(f => f.demo);
   let warning = text.peopleIncomplete;
@@ -149,7 +152,7 @@ export default memo(function RiskReport({ report, loading = false }) {
   }
   // Sort only this view. The preview still receives the original regions in detection order.
   const rows = findings.map((finding, index) => ({ finding, index }))
-    .filter(({ finding }) => !isWarning(finding))
+    .filter(({ finding }) => !isIncompleteWarning(finding))
     .sort((a, b) => rank(a.finding) - rank(b.finding));
   const count = rows.length;
   const showSafe = !incomplete && !demo && !count && riskLevel === "safe";

@@ -48,15 +48,20 @@ it("a real scan request sends no history headers after opting out, even with a s
     const headers = new Headers(fetch.mock.lastCall[1].headers);
     return [headers.get("X-Save-History"), headers.has("X-Anonymous-Client-ID")];
   };
-  const scan = () => scanImage(new Blob(["x"], { type: "image/png" })).catch(() => {});
+  const scan = (options) => scanImage(new Blob(["x"], { type: "image/png" }), options).catch(() => {});
 
   setSaveHistory(true);
   await scan();
   expect(historyHeadersSent()).toEqual(["true", true]);
+
+  await scan({ saveHistory: false });
+  expect(historyHeadersSent()).toEqual([null, false]);
+  expect(fetch.mock.lastCall[1].body.get("saveHistory")).toBe("false");
 
   localStorage.setItem = () => { throw new Error("full"); };
   setSaveHistory(false);
   expect(store["save-history"]).toBe("true");
   await scan();
   expect(historyHeadersSent()).toEqual([null, false]);
+  expect(fetch.mock.lastCall[1].body.has("saveHistory")).toBe(false);
 });

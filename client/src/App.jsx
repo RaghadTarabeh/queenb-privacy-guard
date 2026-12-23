@@ -16,6 +16,7 @@ import PageTabs from "./components/PageTabs.jsx";
 import { appText, SCAN_FAILED } from "./utils/appTranslations.js";
 import { uiTranslations } from "./utils/uiTranslations.js";
 import ScanPreview from "./components/ScanPreview.jsx";
+import VideoScanner from "./components/VideoScanner.jsx";
 
 export function createDetectedAreas(
   findings,
@@ -284,6 +285,8 @@ function PrivacyGuard() {
           </div>
         </>
       )}
+
+      <VideoScanner disabled={!settings} />
     </main>
   );
 }

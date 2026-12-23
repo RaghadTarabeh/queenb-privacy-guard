@@ -75,10 +75,13 @@ export async function putSettings(settings) {
 // allowExternalAI: the user ticked "Deeper check with online AI" for THIS scan.
 // Only then may the server send the photo to OpenAI.
 // signal: cancels this request when the user chooses another photo.
-export async function scanImage(file, { allowExternalAI = false, signal, timeoutMs = SCAN_TIMEOUT_MS } = {}) {
+export async function scanImage(file, {
+  allowExternalAI = false, saveHistory = true, signal, timeoutMs = SCAN_TIMEOUT_MS,
+} = {}) {
   const formData = new FormData();
   formData.append("image", file);
   if (allowExternalAI === true) formData.append("allowExternalAI", "true");
+  if (saveHistory === false) formData.append("saveHistory", "false");
 
   // Linked by hand: AbortSignal.any is missing in older Safari versions.
   const request = new AbortController();
@@ -88,7 +91,7 @@ export async function scanImage(file, { allowExternalAI = false, signal, timeout
   if (signal?.aborted) cancel();
   else signal?.addEventListener("abort", cancel, { once: true });
   try {
-    return await send(formData, request.signal, () => expired);
+    return await send(formData, request.signal, () => expired, saveHistory ? historyHeaders() : {});
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", cancel);
@@ -100,11 +103,11 @@ export async function scanImage(file, { allowExternalAI = false, signal, timeout
 export const SCAN_TIMEOUT_MS = 90000;
 const TOO_SLOW = "The photo check took too long. Try again.";
 
-async function send(formData, signal, timedOut) {
+async function send(formData, signal, timedOut, headers) {
   let res;
   try {
     res = await fetch(`${API_URL}/api/scans`, {
-      method: "POST", body: formData, signal, headers: historyHeaders(),
+      method: "POST", body: formData, signal, headers,
     });
   } catch {
     if (timedOut()) throw new ScanError(TOO_SLOW);

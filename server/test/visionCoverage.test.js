@@ -18,9 +18,10 @@ beforeEach(() => {
   process.env.OPENAI_API_KEY = "mock-key-only";
 });
 
-async function scan(consent = ["true"], image = blank) {
+async function scan(consent = ["true"], image = blank, { saveHistory = true } = {}) {
   const form = new FormData();
   for (const value of consent) form.append("allowExternalAI", value);
+  if (saveHistory === false) form.append("saveHistory", "false");
   form.append("image", new Blob([image], { type: "image/png" }), "fixture.png");
   const res = await fetch(origin + "/api/scans", { method: "POST", body: form });
   assert.equal(res.status, 200);
@@ -33,6 +34,14 @@ async function scan(consent = ["true"], image = blank) {
   assert.deepEqual(report.metadata.peopleDetection, state.coverage);
   return report;
 }
+
+test("an explicit save-history opt-out skips the mocked database write", async () => {
+  await scan([]);
+  assert.equal(state.writes.length, 1);
+  state.writes.length = 0;
+  await scan([], blank, { saveHistory: false });
+  assert.deepEqual(state.writes, []);
+});
 
 test("valid empty Vision is successful and distinct from no request or unavailable", async () => {
   const empty = await scan();
