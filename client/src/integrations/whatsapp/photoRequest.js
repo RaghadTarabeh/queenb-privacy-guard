@@ -9,6 +9,32 @@ export function readPhotoRequest(event) {
   return { file, port };
 }
 
+const AUTO_CHECK_KEY = "whatsapp-auto-check";
+
+// Off until the user turns it on. Without storage, every photo asks first.
+export function readAutoCheck(storage = globalThis.localStorage) {
+  try {
+    return storage.getItem(AUTO_CHECK_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function saveAutoCheck(on, storage = globalThis.localStorage) {
+  try {
+    storage.setItem(AUTO_CHECK_KEY, String(on));
+  } catch {
+    // The choice then lasts for this photo only.
+  }
+}
+
+// Only a finished check without findings may attach a photo with no question.
+export function isCleanReport(report) {
+  const people = report?.metadata?.peopleDetection;
+  return report?.riskLevel === "safe" && report.findings.length === 0 &&
+    (people == null || (people.face === "ok" && people.person === "ok"));
+}
+
 // PNG and WebP can be transparent, and JPEG would turn that black.
 export function protectedFormat(type) {
   return type === "image/png" || type === "image/webp"

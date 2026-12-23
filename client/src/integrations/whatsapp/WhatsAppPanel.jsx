@@ -8,7 +8,10 @@ import LanguageSelector from "../../components/LanguageSelector.jsx";
 import RiskReport from "../../components/RiskReport.jsx";
 import { useLanguage } from "../../context/LanguageContext.jsx";
 import { BLUR_LEVELS, drawWithBlur } from "../../utils/blur.js";
-import { isProtected, protectedFormat } from "./photoRequest.js";
+import { historyText, typeLabel } from "../../utils/historyTranslations.js";
+import {
+  isCleanReport, isProtected, protectedFormat, readAutoCheck, saveAutoCheck,
+} from "./photoRequest.js";
 import { whatsappTranslations } from "./translations.js";
 
 async function createProtectedFile(url, areas, type) {
@@ -23,13 +26,15 @@ async function createProtectedFile(url, areas, type) {
   return new File([blob], format.name, { type: format.type });
 }
 
-// status: "ask" -> "scanning" -> "done" or "failed". The photo leaves the browser only
-// after the user presses the check button, and the online AI check is never requested here.
+// status: "ask" -> "scanning" -> "done" or "failed". The photo is sent to our server only after
+// the user presses the check button or has turned automatic checks on. The online AI check is
+// never requested here.
 export default function WhatsAppPanel({ file, onChoose }) {
   const { language } = useLanguage();
   const t = whatsappTranslations[language];
   const [url, setUrl] = useState("");
-  const [status, setStatus] = useState("ask");
+  const [status, setStatus] = useState(() => (readAutoCheck() ? "scanning" : "ask"));
+  const [auto, setAuto] = useState(readAutoCheck);
   const [report, setReport] = useState(null);
   const [areas, setAreas] = useState([]);
   const [history, setHistory] = useState([]);
@@ -45,9 +50,16 @@ export default function WhatsAppPanel({ file, onChoose }) {
   }, [file]);
 
   useEffect(() => {
-    titleRef.current?.focus();
+    if (auto) check();
+    else titleRef.current?.focus();
     return () => scanRef.current?.abort();
   }, []);
+
+  // The window stays small while checking and grows when there is something to decide.
+  useEffect(() => {
+    onChoose({ action: "layout", full: status !== "scanning" });
+    if (status !== "scanning") titleRef.current?.focus();
+  }, [status, onChoose]);
 
   useEffect(() => {
     // The blur menu closes itself on Escape and marks the event as handled.
@@ -67,6 +79,10 @@ export default function WhatsAppPanel({ file, onChoose }) {
       // so a copy from memory is sent. The original file name stays private.
       const copy = new File([await file.arrayBuffer()], "photo", { type: file.type });
       const result = await scanImage(copy, { signal: controller.signal });
+      if (auto && isCleanReport(result)) {
+        onChoose({ action: "clean" });
+        return;
+      }
       setReport(result);
       // Every detected area starts fully covered. The user can change each one.
       // Areas drawn by hand after a failed check are kept.
@@ -79,6 +95,11 @@ export default function WhatsAppPanel({ file, onChoose }) {
     } catch {
       if (!controller.signal.aborted) setStatus("failed");
     }
+  }
+
+  function changeAuto(event) {
+    setAuto(event.target.checked);
+    saveAutoCheck(event.target.checked);
   }
 
   function apply(next) {
@@ -98,6 +119,8 @@ export default function WhatsAppPanel({ file, onChoose }) {
   }
 
   const reviewing = status === "done" || status === "failed";
+  const foundTypes = [...new Set(report?.findings.map((finding) => finding.type))]
+    .map((type) => typeLabel(historyText(language), type));
   const hasGps = report?.findings.some((finding) => finding.type === "gps");
 
   return (
@@ -116,6 +139,12 @@ export default function WhatsAppPanel({ file, onChoose }) {
       )}
 
       {status === "scanning" && <p role="status">{t.checking}</p>}
+      {status === "done" && foundTypes.length > 0 && (
+        <div className="wa-warning" role="alert">
+          <strong>{t.alert}</strong>
+          <p><bdi>{foundTypes.join(", ")}</bdi></p>
+        </div>
+      )}
       {status === "failed" && <p className="wa-warning" role="alert">{t.failed}</p>}
 
       {reviewing && (
@@ -135,6 +164,13 @@ export default function WhatsAppPanel({ file, onChoose }) {
           {report && <RiskReport report={report} />}
           <p className="wa-note">{t.canMiss}</p>
         </>
+      )}
+
+      {status !== "scanning" && (
+        <label className="wa-auto">
+          <input type="checkbox" checked={auto} onChange={changeAuto} />
+          {t.auto}
+        </label>
       )}
 
       {saveFailed && <p className="wa-warning" role="alert">{t.saveFailed}</p>}

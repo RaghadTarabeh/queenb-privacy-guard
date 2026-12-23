@@ -97,7 +97,7 @@ Then `chrome://extensions` → **Developer mode** → **Load unpacked** → choo
 (The server must be running.)
 
 ### WhatsApp Web (experimental)
-On `https://web.whatsapp.com`, the extension holds back one photo chosen with the attachment button and offers to check and cover it. WhatsApp gets a photo only after you choose the protected copy or the original, and you press Send yourself.
+On `https://web.whatsapp.com`, the extension checks one photo chosen with the attachment button and warns you before you send it if it finds something sensitive. You can cover it or attach it as it is, and you press Send yourself. Automatic checks are off until you turn them on in the panel. If a check fails, the photo is not blocked.
 
 - Drag and drop, paste and several photos at once are **not** checked.
 - Protection is not guaranteed: WhatsApp can change its page at any time.

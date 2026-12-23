@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isProtected, protectedFormat, readPhotoRequest, WHATSAPP_ORIGIN } from "./photoRequest.js";
+import {
+  isCleanReport, isProtected, protectedFormat, readAutoCheck, readPhotoRequest, saveAutoCheck, WHATSAPP_ORIGIN,
+} from "./photoRequest.js";
 import { whatsappTranslations } from "./translations.js";
 
 const photo = new Blob(["x"], { type: "image/jpeg" });
@@ -30,6 +32,29 @@ describe("isProtected", () => {
     expect(isProtected([{ blurred: true }])).toBe(true);
     expect(isProtected([], [{ source: "metadata" }])).toBe(true);
   });
+});
+
+describe("isCleanReport", () => {
+  const clean = { riskLevel: "safe", findings: [], metadata: {} };
+
+  it("accepts only a finished check without findings", () => {
+    expect(isCleanReport(clean)).toBe(true);
+    expect(isCleanReport({ ...clean, metadata: { peopleDetection: { face: "ok", person: "ok" } } })).toBe(true);
+    expect(isCleanReport({ ...clean, metadata: { peopleDetection: { face: "failed", person: "ok" } } })).toBe(false);
+    expect(isCleanReport({ ...clean, riskLevel: "low", findings: [{ type: "other" }] })).toBe(false);
+    expect(isCleanReport(null)).toBe(false);
+  });
+});
+
+it("checks automatically only after the user turned it on", () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  expect(readAutoCheck(storage)).toBe(false);
+  saveAutoCheck(true, storage);
+  expect(readAutoCheck(storage)).toBe(true);
+  saveAutoCheck(false, storage);
+  expect(readAutoCheck(storage)).toBe(false);
+  expect(readAutoCheck({ getItem() { throw new Error("blocked"); } })).toBe(false);
 });
 
 it("keeps PNG for formats that can be transparent and never reuses the original name", () => {

@@ -2,7 +2,10 @@
 // It reacts to one thing: the user choosing a photo in a file input. It never reads the page,
 // chats or contacts, never presses Send, and never talks to the server (the panel does).
 (() => {
-  const PANEL_TIMEOUT_MS = 10000;
+  const PANEL_TIMEOUT_MS = 5000;
+  const SHORT_NOTICE_MS = 6000;
+  const FULL_HEIGHT = "min(820px,94vh)";
+  const COMPACT_HEIGHT = "190px";
 
   // This file has no access to the app's language setting, so it follows WhatsApp's language.
   const TEXT = {
@@ -13,7 +16,10 @@
       handedOver: "The protected photo was handed to WhatsApp. Check WhatsApp's preview before you send. If it didn't open, download the photo and attach it yourself.",
       notReplaced: "WhatsApp closed the attachment, so nothing was attached. Download the protected photo and attach it yourself.",
       several: "Privacy Guard checks one photo at a time. These files were NOT checked.",
-      failed: "Privacy Guard couldn't open, so the photo was NOT checked or attached. Refresh this page and try again.",
+      failed: "Privacy Guard couldn't open, so this photo was NOT checked. WhatsApp has it now. Look at it carefully before you send.",
+      refresh: "Privacy Guard was updated, so this photo was NOT checked. Refresh this page to check your next photos.",
+      chooseAgain: "WhatsApp closed the attachment. Choose the photo again and it will go straight through, without another check.",
+      clean: "We didn't find anything sensitive. Checks can miss things, so take a look before you send.",
     },
     he: {
       dir: "rtl",
@@ -22,7 +28,10 @@
       handedOver: "התמונה המוגנת הועברה ל-WhatsApp. בדקי את התצוגה המקדימה לפני השליחה. אם היא לא נפתחה, הורידי את התמונה וצרפי אותה בעצמך.",
       notReplaced: "WhatsApp סגר את הצירוף, ולכן שום דבר לא צורף. הורידי את התמונה המוגנת וצרפי אותה בעצמך.",
       several: "Privacy Guard בודק תמונה אחת בכל פעם. הקבצים האלה לא נבדקו.",
-      failed: "Privacy Guard לא נפתח, ולכן התמונה לא נבדקה ולא צורפה. רענני את הדף ונסי שוב.",
+      failed: "Privacy Guard לא נפתח, ולכן התמונה לא נבדקה. היא כבר ב-WhatsApp. הסתכלי עליה היטב לפני השליחה.",
+      refresh: "Privacy Guard עודכן, ולכן התמונה לא נבדקה. רענני את הדף כדי לבדוק את התמונות הבאות.",
+      chooseAgain: "WhatsApp סגר את הצירוף. בחרי את התמונה שוב והיא תעבור ישירות, בלי בדיקה נוספת.",
+      clean: "לא מצאנו משהו רגיש. הבדיקה עלולה לפספס, אז הסתכלי לפני השליחה.",
     },
     ar: {
       dir: "rtl",
@@ -31,12 +40,17 @@
       handedOver: "سُلّمت الصورة المحمية إلى واتساب. تحققي من المعاينة قبل الإرسال. إذا لم تُفتح، نزّلي الصورة وأرفقيها بنفسك.",
       notReplaced: "أغلق واتساب الإرفاق، فلم يُرفق أي شيء. نزّلي الصورة المحمية وأرفقيها بنفسك.",
       several: "يفحص Privacy Guard صورة واحدة في كل مرة. لم تُفحص هذه الملفات.",
-      failed: "تعذّر فتح Privacy Guard، فلم تُفحص الصورة ولم تُرفق. حدّثي الصفحة وحاولي مجددًا.",
+      failed: "تعذّر فتح Privacy Guard، فلم تُفحص الصورة. الصورة الآن في واتساب. انظري إليها جيدًا قبل الإرسال.",
+      refresh: "تم تحديث Privacy Guard، فلم تُفحص هذه الصورة. حدّثي الصفحة لفحص الصور القادمة.",
+      chooseAgain: "أغلق واتساب الإرفاق. اختاري الصورة مرة أخرى وستمر مباشرة بدون فحص جديد.",
+      clean: "لم نجد شيئًا حساسًا. قد يفوّت الفحص بعض الأشياء، فألقي نظرة قبل الإرسال.",
     },
   };
 
   // The input whose next change event is ours and must reach WhatsApp.
   let handingOver = null;
+  // Set when a photo could not be handed back: the next choice goes straight to WhatsApp.
+  let letNextThrough = false;
   let closeNotice = null;
 
   function text() {
@@ -55,23 +69,35 @@
       return;
     }
 
-    // WhatsApp must not see the photo before the user decides.
+    if (letNextThrough) {
+      letNextThrough = false;
+      return;
+    }
+    // The extension was updated while this page stayed open, so the panel can't open here.
+    if (!chrome.runtime?.id) {
+      showNotice(text().refresh);
+      return;
+    }
+
+    // Held only until the check ends or the user decides. A failure never blocks the photo.
     event.stopImmediatePropagation();
     input.value = "";
     closeNotice?.();
     review(files[0]).then(
       (choice) => {
-        if (choice.action === "original") handOver(input, files[0], false);
-        if (choice.action === "protected") handOver(input, choice.file, true);
+        if (choice.action === "protected") handOver(input, choice.file, { message: text().handedOver, download: true });
+        if (choice.action === "original") handOver(input, files[0]);
+        if (choice.action === "clean") handOver(input, files[0], { message: text().clean, short: true });
       },
-      () => showNotice(text().failed),
+      () => handOver(input, files[0], { message: text().failed }),
     );
   }
 
   // Gives WhatsApp exactly one file, as if it had been chosen in the same input.
-  function handOver(input, file, isProtected) {
+  function handOver(input, file, { message, download = false, short = false } = {}) {
     if (!input.isConnected) {
-      showNotice(text().notReplaced, isProtected ? file : null);
+      letNextThrough = true;
+      showNotice(download ? text().notReplaced : text().chooseAgain, { file: download ? file : null });
       return;
     }
     const transfer = new DataTransfer();
@@ -85,7 +111,7 @@
       handingOver = null;
     }
     // We can't know whether WhatsApp accepted the photo, so the user is asked to look.
-    if (isProtected) showNotice(text().handedOver, file);
+    if (message) showNotice(message, { file: download ? file : null, short });
   }
 
   // Opens the panel over the page and resolves with the user's choice.
@@ -108,8 +134,9 @@
 
       channel.port1.onmessage = ({ data }) => {
         if (data?.action === "ready") clearTimeout(timer);
+        else if (data?.action === "layout") dialog.style.height = data.full ? FULL_HEIGHT : COMPACT_HEIGHT;
         else if (data?.action === "protected" && data.file instanceof File) finish(resolve, data);
-        else if (data?.action === "original") finish(resolve, data);
+        else if (data?.action === "original" || data?.action === "clean") finish(resolve, data);
         else finish(resolve, { action: "cancel" });
       };
       frame.addEventListener("load", () => {
@@ -121,7 +148,7 @@
       frame.src = url;
       frame.title = "Privacy Guard";
       frame.style.cssText = "width:100%;height:100%;border:0;display:block";
-      dialog.style.cssText = "width:min(720px,96vw);height:min(820px,94vh);max-width:none;max-height:none;padding:0;border:0;border-radius:16px;overflow:hidden;background:#fff";
+      dialog.style.cssText = `width:min(720px,96vw);height:${COMPACT_HEIGHT};max-width:none;max-height:none;padding:0;border:0;border-radius:16px;overflow:hidden;background:#fff`;
       dialog.append(frame);
       host.attachShadow({ mode: "closed" }).append(dialog);
       document.documentElement.append(host);
@@ -129,7 +156,7 @@
     });
   }
 
-  function showNotice(message, file) {
+  function showNotice(message, { file = null, short = false } = {}) {
     closeNotice?.();
     const t = text();
     const host = document.createElement("div");
@@ -160,7 +187,9 @@
     close.style.cssText = `${buttonStyle}background:#fff;color:#8e44ad`;
     box.append(close);
 
+    const timer = short ? setTimeout(() => closeNotice?.(), SHORT_NOTICE_MS) : undefined;
     closeNotice = () => {
+      clearTimeout(timer);
       if (url) URL.revokeObjectURL(url);
       host.remove();
       closeNotice = null;

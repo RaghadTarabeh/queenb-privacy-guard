@@ -10,7 +10,7 @@ const content = read("whatsapp/content.js");
 const photo = { name: "a.jpg", type: "image/jpeg" };
 
 // Loads content.js with a small fake page and returns its change listener.
-function load() {
+function load(id = "extension") {
   let listener;
   const opened = [];
   const element = (tag) => ({
@@ -22,7 +22,7 @@ function load() {
   vm.runInNewContext(content, {
     window: { addEventListener: (type, handler, capture) => { listener = { type, handler, capture }; } },
     document: { createElement: element, documentElement: { lang: "en", append() {} } },
-    chrome: { runtime: { getURL: (path) => `chrome-extension://id/${path}` } },
+    chrome: { runtime: { id, getURL: (path) => `chrome-extension://id/${path}` } },
     MessageChannel, URL, setTimeout: () => 0, clearTimeout() {},
   });
   return { listener, opened };
@@ -43,6 +43,12 @@ test("one photo is held back from WhatsApp and the panel opens", () => {
   assert.equal(stopped, true);
   assert.equal(input.value, "");
   assert.deepEqual(opened, ["panel"]);
+});
+
+test("an updated extension never blocks a photo on a page that wasn't refreshed", () => {
+  const { listener, opened } = load(null);
+  assert.equal(choose(listener, [photo]).stopped, false);
+  assert.deepEqual(opened, []);
 });
 
 test("documents, text fields and several files are left to WhatsApp", () => {
