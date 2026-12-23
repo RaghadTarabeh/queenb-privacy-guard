@@ -5,7 +5,9 @@ import {
 import { scanImage } from "../../api/scanApi.js";
 import ImagePreview from "../../components/ImagePreview.jsx";
 import LanguageSelector from "../../components/LanguageSelector.jsx";
+import Logo from "../../components/Logo.jsx";
 import RiskReport from "../../components/RiskReport.jsx";
+import ScanPreview from "../../components/ScanPreview.jsx";
 import { useLanguage } from "../../context/LanguageContext.jsx";
 import { BLUR_LEVELS, drawWithBlur } from "../../utils/blur.js";
 import { historyText, typeLabel } from "../../utils/historyTranslations.js";
@@ -55,16 +57,17 @@ export default function WhatsAppPanel({ file, onChoose }) {
     return () => scanRef.current?.abort();
   }, []);
 
-  // The window stays small while checking and grows when there is something to decide.
+  // The window is shorter while checking and grows when there is something to decide.
   useEffect(() => {
     onChoose({ action: "layout", full: status !== "scanning" });
     if (status !== "scanning") titleRef.current?.focus();
   }, [status, onChoose]);
 
   useEffect(() => {
-    // The blur menu closes itself on Escape and marks the event as handled.
+    // Escape first closes the blur menu, which marks the event as handled, or the photo preview.
     function handleKeyDown(event) {
-      if (event.key === "Escape" && !event.defaultPrevented) onChoose({ action: "cancel" });
+      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      onChoose({ action: "cancel" });
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
@@ -126,7 +129,7 @@ export default function WhatsAppPanel({ file, onChoose }) {
   return (
     <main className="app wa-panel">
       <header className="app-header">
-        <h1 ref={titleRef} tabIndex={-1}>🛡️ Privacy Guard</h1>
+        <h1 ref={titleRef} tabIndex={-1}><Logo />Privacy Guard</h1>
         <LanguageSelector />
       </header>
 
@@ -138,7 +141,12 @@ export default function WhatsAppPanel({ file, onChoose }) {
         </>
       )}
 
-      {status === "scanning" && <p role="status">{t.checking}</p>}
+      {status === "scanning" && (
+        <>
+          <ScanPreview imageUrl={url} />
+          <p className="wa-scanning" role="status">{t.checking}</p>
+        </>
+      )}
       {status === "done" && foundTypes.length > 0 && (
         <div className="wa-warning" role="alert">
           <strong>{t.alert}</strong>

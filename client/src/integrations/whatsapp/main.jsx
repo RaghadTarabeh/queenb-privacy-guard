@@ -4,6 +4,7 @@ import WhatsAppPanel from "./WhatsAppPanel.jsx";
 import { LanguageProvider } from "../../context/LanguageContext.jsx";
 import { readPhotoRequest } from "./photoRequest.js";
 import "../../App.css";
+import "../../theme.css"; // must stay after App.css
 import "./WhatsAppPanel.css";
 
 // Listens before rendering, so the photo can't arrive too early.

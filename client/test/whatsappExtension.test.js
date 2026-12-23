@@ -72,3 +72,14 @@ test("the page scripts never read chats, storage or the network, and never press
     assert.doesNotMatch(source, /fetch\(|XMLHttpRequest|WebSocket|localStorage|indexedDB|cookie|innerText|innerHTML|webpack|\.click\(\)/);
   }
 });
+
+test("the page scripts use the colours of the shared theme", () => {
+  const theme = readFileSync(new URL("../src/theme.css", import.meta.url), "utf8");
+  const tokens = {
+    accent: "purple", onAccent: "on-accent", page: "page", surface: "surface", text: "text", border: "popover-border",
+  };
+  for (const [name, token] of Object.entries(tokens)) {
+    const colour = theme.match(new RegExp(`--${token}: (#[0-9a-f]{6});`))[1];
+    assert.match(content, new RegExp(`${name}: "${colour}"`));
+  }
+});

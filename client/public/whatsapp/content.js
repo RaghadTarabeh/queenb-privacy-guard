@@ -5,7 +5,17 @@
   const PANEL_TIMEOUT_MS = 5000;
   const SHORT_NOTICE_MS = 6000;
   const FULL_HEIGHT = "min(820px,94vh)";
-  const COMPACT_HEIGHT = "190px";
+  const SCANNING_HEIGHT = "min(520px,94vh)";
+
+  // Page scripts can't read the app's CSS. A test keeps these equal to src/theme.css.
+  const COLORS = {
+    accent: "#5eead4",
+    onAccent: "#042f2a",
+    page: "#0b0d12",
+    surface: "#12151c",
+    text: "#e8ecf4",
+    border: "#364052",
+  };
 
   // This file has no access to the app's language setting, so it follows WhatsApp's language.
   const TEXT = {
@@ -134,7 +144,7 @@
 
       channel.port1.onmessage = ({ data }) => {
         if (data?.action === "ready") clearTimeout(timer);
-        else if (data?.action === "layout") dialog.style.height = data.full ? FULL_HEIGHT : COMPACT_HEIGHT;
+        else if (data?.action === "layout") dialog.style.height = data.full ? FULL_HEIGHT : SCANNING_HEIGHT;
         else if (data?.action === "protected" && data.file instanceof File) finish(resolve, data);
         else if (data?.action === "original" || data?.action === "clean") finish(resolve, data);
         else finish(resolve, { action: "cancel" });
@@ -148,7 +158,7 @@
       frame.src = url;
       frame.title = "Privacy Guard";
       frame.style.cssText = "width:100%;height:100%;border:0;display:block";
-      dialog.style.cssText = `width:min(720px,96vw);height:${COMPACT_HEIGHT};max-width:none;max-height:none;padding:0;border:0;border-radius:16px;overflow:hidden;background:#fff`;
+      dialog.style.cssText = `width:min(720px,96vw);height:${SCANNING_HEIGHT};max-width:none;max-height:none;box-sizing:border-box;padding:0;border:1px solid ${COLORS.border};border-radius:16px;overflow:hidden;background:${COLORS.page}`;
       dialog.append(frame);
       host.attachShadow({ mode: "closed" }).append(dialog);
       document.documentElement.append(host);
@@ -162,11 +172,11 @@
     const host = document.createElement("div");
     const box = document.createElement("div");
     const paragraph = document.createElement("p");
-    const buttonStyle = "font:inherit;min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid #8e44ad;cursor:pointer;";
+    const buttonStyle = `font:inherit;min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid ${COLORS.accent};cursor:pointer;`;
 
     box.dir = t.dir;
     box.setAttribute("role", "alert");
-    box.style.cssText = "position:fixed;z-index:2147483647;top:16px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(440px,calc(100vw - 32px));padding:14px 16px;border:2px solid #8e44ad;border-radius:12px;background:#fff;color:#2d1b36;font:15px/1.5 system-ui,'Segoe UI',sans-serif;box-shadow:0 4px 18px rgba(45,27,54,.3)";
+    box.style.cssText = `position:fixed;z-index:2147483647;top:16px;left:50%;transform:translateX(-50%);box-sizing:border-box;width:min(440px,calc(100vw - 32px));padding:14px 16px;border:1px solid ${COLORS.accent};border-radius:12px;background:${COLORS.surface};color:${COLORS.text};font:15px/1.5 system-ui,'Segoe UI',sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.5)`;
     paragraph.textContent = message;
     paragraph.style.cssText = "margin:0 0 10px";
     box.append(paragraph);
@@ -178,13 +188,13 @@
       link.href = url;
       link.download = file.name;
       link.textContent = t.download;
-      link.style.cssText = `${buttonStyle}display:inline-block;box-sizing:border-box;margin-inline-end:8px;background:#8e44ad;color:#fff;text-decoration:none`;
+      link.style.cssText = `${buttonStyle}display:inline-block;box-sizing:border-box;margin-inline-end:8px;background:${COLORS.accent};color:${COLORS.onAccent};font-weight:600;text-decoration:none`;
       box.append(link);
     }
     const close = document.createElement("button");
     close.type = "button";
     close.textContent = t.close;
-    close.style.cssText = `${buttonStyle}background:#fff;color:#8e44ad`;
+    close.style.cssText = `${buttonStyle}background:transparent;color:${COLORS.accent}`;
     box.append(close);
 
     const timer = short ? setTimeout(() => closeNotice?.(), SHORT_NOTICE_MS) : undefined;
