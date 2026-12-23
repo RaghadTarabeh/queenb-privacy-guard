@@ -23,3 +23,8 @@
   cursor: pointer;
   outline-color: #8844aa;
 }
+
+/* On the narrowest screens the decorative globe would cover the app name. */
+@media (max-width: 340px) {
+  .language-icon { display: none; }
+}

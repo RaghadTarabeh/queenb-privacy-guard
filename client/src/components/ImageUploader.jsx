@@ -1,3 +1,6 @@
+import { useLanguage } from "../context/LanguageContext.jsx";
+import { appText } from "../utils/appTranslations.js";
+
 export default function ImageUploader({
   onSelect,
   disabled,
@@ -5,6 +8,9 @@ export default function ImageUploader({
   allowExternalAI = false,
   onAllowExternalAIChange,
 }) {
+  const { language } = useLanguage();
+  const text = appText(language);
+
   function handleChange(e) {
     const file = e.target.files[0];
     if (file) onSelect(file);
@@ -20,8 +26,8 @@ export default function ImageUploader({
             <path d="M4 7h3l2-2h6l2 2h3v12H4zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z" />
           </svg>
         </span>
-        <span>Choose a photo to check</span>
-        <small>Our server checks your photo in memory. It may save a summary without the photo.</small>
+        <span>{text.choosePhoto}</span>
+        <small>{text.uploadPrivacy}</small>
       </label>
 
       {/* Shown only when the server has the online check turned on.
@@ -35,10 +41,8 @@ export default function ImageUploader({
             onChange={(e) => onAllowExternalAIChange?.(e.target.checked)}
           />
           <span>
-            <strong>Deeper check with online AI</strong>
-            <small>
-              Send only the next photo to OpenAI to check for things like IDs and tickets. OpenAI may keep a copy.
-            </small>
+            <strong>{text.onlineCheck}</strong>
+            <small>{text.onlineConsent}</small>
           </span>
         </label>
       )}

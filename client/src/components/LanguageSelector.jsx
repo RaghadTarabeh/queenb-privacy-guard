@@ -1,4 +1,5 @@
 import { useLanguage } from "../context/LanguageContext.jsx";
+import { uiTranslations } from "../utils/uiTranslations.js";
 import "./LanguageSelector.css";
 
 export default function LanguageSelector() {
@@ -11,7 +12,7 @@ export default function LanguageSelector() {
       <select
         value={language}
         onChange={(e) => setLanguage(e.target.value)}
-        aria-label="Select language"
+        aria-label={uiTranslations[language].selectLanguage}
       >
         <option value="en">English</option>
         <option value="he">עברית</option>
