@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { blurRegion } from "./blur.js";
+import { describe, expect, it, vi } from "vitest";
+import { blurRegion, createExportBlob } from "./blur.js";
 
 function createStripe(width, height) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -160,6 +160,46 @@ describe("blurRegion", () => {
         const index = (y * width + x) * 4;
         expect([result[index], result[index + 1], result[index + 2]]).toEqual(color);
       }
+    }
+  });
+});
+
+describe("createExportBlob", () => {
+  it("creates a full-resolution JPEG blob", async () => {
+    const blob = new Blob(["image"], { type: "image/jpeg" });
+    const drawImage = vi.fn();
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage }),
+      toBlob: vi.fn((callback) => callback(blob)),
+    };
+    vi.stubGlobal("document", { createElement: () => canvas });
+
+    try {
+      const image = { naturalWidth: 8, naturalHeight: 6 };
+      await expect(createExportBlob(image, [])).resolves.toBe(blob);
+      expect(canvas.width).toBe(8);
+      expect(canvas.height).toBe(6);
+      expect(drawImage).toHaveBeenCalledWith(image, 0, 0, 8, 6);
+      expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/jpeg", 0.92);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rejects when the browser cannot encode the image", async () => {
+    const canvas = {
+      getContext: () => ({ drawImage: vi.fn() }),
+      toBlob: (callback) => callback(null),
+    };
+    vi.stubGlobal("document", { createElement: () => canvas });
+
+    try {
+      await expect(createExportBlob({ naturalWidth: 1, naturalHeight: 1 }, []))
+        .rejects.toThrow("Could not create image export");
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

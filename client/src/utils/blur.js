@@ -230,18 +230,31 @@ function toPixelArea(area, canvas) {
   };
 }
 
-export function downloadCanvas(image, areas, fileName = "queenb-safe-photo.jpg") {
+export function createExportBlob(image, areas) {
   const canvas = document.createElement("canvas");
   drawWithBlur(canvas, image, areas, true);
-  canvas.toBlob(
-    (blob) => {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(a.href);
-    },
-    "image/jpeg",
-    0.92
-  );
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error("Could not create image export"));
+        return;
+      }
+      resolve(blob);
+    }, "image/jpeg", 0.92);
+  });
+}
+
+export function downloadBlob(blob, fileName = "queenb-safe-photo.jpg") {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName;
+  try {
+    a.click();
+  } finally {
+    URL.revokeObjectURL(a.href);
+  }
+}
+
+export async function downloadCanvas(image, areas, fileName = "queenb-safe-photo.jpg") {
+  downloadBlob(await createExportBlob(image, areas), fileName);
 }
