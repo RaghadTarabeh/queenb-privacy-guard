@@ -1,20 +1,17 @@
 import { memo } from "react";
+import { useLanguage } from "../context/LanguageContext.jsx";
+import { appText, errorText, findingAdvice, findingLabel } from "../utils/appTranslations.js";
+import { countText } from "../utils/historyTranslations.js";
 import styles from "./RiskReport.module.css";
 
-const levels = new Map([
-  ["high", "High"], ["medium", "Medium"], ["low", "Low"],
-]);
+const levels = new Set(["high", "medium", "low"]);
 
 // Never interpolate OCR, barcode content, coordinates or model output into the UI.
-const previews = new Map([
+// Types without a mask here use the words in appTranslations.js ("Address hidden").
+const masks = new Map([
   ["phone", "•••-•••-••••"], ["email", "•••@•••.•••"],
   ["id_number", "•••••••••"], ["credit_card", "•••• •••• •••• ••••"],
-  ["social_handle", "@••••"], ["address", "Address hidden"],
-  ["school", "School details hidden"], ["license_plate", "Plate number hidden"],
-  ["gps", "Coordinates hidden"], ["device", "Device details hidden"],
-  ["street_sign", "Street name hidden"], ["house_number", "Number hidden"],
-  ["boarding_pass", "Travel details hidden"], ["qr_code", "Code contents hidden"],
-  ["barcode", "Code contents hidden"], ["package_label", "Shipping details hidden"],
+  ["social_handle", "@••••"],
 ]);
 
 const paths = {
@@ -53,19 +50,22 @@ function Icon({ name }) {
 
 function RiskBadge({ level, overall = false }) {
   const known = levels.has(level);
-  const label = known ? levels.get(level) : "Unrated";
+  const text = appText(useLanguage().language);
+  const label = known ? (overall ? text.overall : text.levels)[level] : text.unrated;
   const icon = !known || level === "low" ? "info" : "alert";
   return <span className={styles.badge} data-level={known ? level : undefined}>
-    <Icon name={icon} />{label}{overall && known && " risk"}
+    <Icon name={icon} />{label}
   </span>;
 }
 
 export function ScanStatus({ loading, error }) {
-  if (error) return <p className={styles.failure} role="alert">{error}</p>;
+  const { language } = useLanguage();
+  const text = appText(language);
+  if (error) return <p className={styles.failure} role="alert">{errorText(language, error)}</p>;
   if (!loading) return null;
   return <div className={styles.loading}>
     <span aria-hidden="true" className={styles.spinner} />
-    <div><strong>Checking your photo…</strong><p>Looking for sensitive information.</p></div>
+    <div><strong>{text.checking}</strong><p>{text.lookingFor}</p></div>
   </div>;
 }
 
@@ -99,29 +99,34 @@ function groupFaces(rows) {
 }
 
 function FindingCard({ finding, quantity, advice }) {
-  const { type, label, severity, demo, source } = finding;
-  const preview = previews.get(type);
+  const { type, severity, demo, source } = finding;
+  const { language } = useLanguage();
+  const text = appText(language);
+  const mask = masks.get(type);
+  const preview = mask ?? (Object.hasOwn(text.hidden, type) ? text.hidden[type] : undefined);
   return <li className={styles.row}>
     <span className={styles.icon}><Icon name={iconFor(type)} /></span>
     <div className={styles.details}>
       <div className={styles.line}>
-        <h3><bdi>{typeof label === "string" && label.trim() || "Potentially sensitive information"}</bdi>
-          {quantity > 1 && <bdi className={styles.quantity}> × {quantity}</bdi>}
+        <h3><bdi>{findingLabel(language, finding)}</bdi>
+          {quantity > 1 && <>{" "}<bdi className={styles.quantity}>× {quantity}</bdi></>}
         </h3>
         <RiskBadge level={severity} />
       </div>
       {(preview || demo || source === "metadata") && <p className={styles.preview}>
-        {demo && <strong>Demo{(source === "metadata" || preview) && " · "}</strong>}
-        {source === "metadata" && "File metadata"}
+        {demo && <strong>{text.demo}{(source === "metadata" || preview) && " · "}</strong>}
+        {source === "metadata" && text.fileMetadata}
         {source === "metadata" && preview && " · "}
-        {preview && <bdi dir="ltr">{preview}</bdi>}
+        {preview && <bdi dir={mask ? "ltr" : undefined}>{preview}</bdi>}
       </p>}
-      {advice && <p><bdi>{advice}</bdi></p>}
+      {advice && <p><bdi>{findingAdvice(language, advice)}</bdi></p>}
     </div>
   </li>;
 }
 
 export default memo(function RiskReport({ report, loading = false }) {
+  const { language } = useLanguage();
+  const text = appText(language);
   const { findings = [], riskLevel, metadata } = report ?? {};
   const coverage = metadata?.peopleDetection;
   const peopleIncomplete = (coverage != null && (coverage.face !== "ok" || coverage.person !== "ok")) ||
@@ -133,14 +138,14 @@ export default memo(function RiskReport({ report, loading = false }) {
   const visionIncomplete = (report?.visionRequested === true || vision != null) && vision !== "ok";
   const incomplete = peopleIncomplete || visionIncomplete;
   const demo = findings.some(f => f.demo);
-  let warning = "We couldn’t finish checking for faces or people. Check who’s visible before you share.";
+  let warning = text.peopleIncomplete;
   if (visionIncomplete) {
-    const online = vision === "skipped" ? "The online AI check wasn’t available."
-      : vision === "failed" ? "The online AI check didn’t finish."
-      : "We couldn’t confirm that the online AI check finished.";
-    const local = peopleIncomplete ? " Some checks for faces or people also didn’t finish."
-      : coverage && !demo ? " Local checks ran." : "";
-    warning = online + local + " Review your photo carefully before sharing.";
+    const online = vision === "skipped" ? text.onlineUnavailable
+      : vision === "failed" ? text.onlineFailed
+      : text.onlineUnconfirmed;
+    const local = peopleIncomplete ? text.peopleAlsoIncomplete
+      : coverage && !demo ? text.localChecksRan : "";
+    warning = [online, local, text.reviewCarefully].filter(Boolean).join(" ");
   }
   // Sort only this view. The preview still receives the original regions in detection order.
   const rows = findings.map((finding, index) => ({ finding, index }))
@@ -155,15 +160,15 @@ export default memo(function RiskReport({ report, loading = false }) {
       <ScanStatus loading={loading} />
       {report && <div className={styles.summary} data-partial={incomplete} data-empty={!count}>
         <div className={styles.line}>
-          <h2><Icon name={incomplete ? "alert" : "scan"} />{incomplete ? "Scan incomplete" : "Privacy scan results"}</h2>
+          <h2><Icon name={incomplete ? "alert" : "scan"} />{incomplete ? text.incompleteTitle : text.resultsTitle}</h2>
           {riskLevel !== "safe" && !warningOnly && <RiskBadge level={riskLevel} overall />}
         </div>
         {incomplete && <p className={styles.warning}><bdi>{warning}</bdi></p>}
-        {showSafe && <p className={styles.clear}><Icon name="check" />No sensitive information detected.</p>}
-        {count > 0 && <p><bdi>{count}{count === 1 ? " finding to review" : " findings to review"}</bdi></p>}
-        {!count && !showSafe && !incomplete && <p>No findings to show.</p>}
-        {demo && <p className={styles.notice}>Demo results include examples that may not match your photo.</p>}
-        {!count && !incomplete && <p>Automated checks can miss details. Review your photo before sharing.</p>}
+        {showSafe && <p className={styles.clear}><Icon name="check" />{text.nothingDetected}</p>}
+        {count > 0 && <p><bdi>{countText(language, text.findingCount, count)}</bdi></p>}
+        {!count && !showSafe && !incomplete && <p>{text.noFindings}</p>}
+        {demo && <p className={styles.notice}>{text.demoNotice}</p>}
+        {!count && !incomplete && <p>{text.canMiss}</p>}
       </div>}
     </div>
     {count > 0 && <ul>{groupFaces(rows).map(({ index, ...group }) =>

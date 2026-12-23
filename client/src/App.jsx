@@ -8,10 +8,12 @@ import { ScanError, getServerInfo, scanImage } from "./api/scanApi.js";
 import { latestScan } from "./utils/latestScan.js";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from "./utils/settings.js";
 import Advisor from "./components/Advisor.jsx";
-import { LanguageProvider } from "./context/LanguageContext.jsx";
+import { LanguageProvider, useLanguage } from "./context/LanguageContext.jsx";
 import LanguageSelector from "./components/LanguageSelector.jsx";
 import HistoryPage from "./components/HistoryPage.jsx";
 import PageTabs from "./components/PageTabs.jsx";
+import { appText, SCAN_FAILED } from "./utils/appTranslations.js";
+import { uiTranslations } from "./utils/uiTranslations.js";
 import ScanPreview from "./components/ScanPreview.jsx";
 import VideoScanner from "./components/VideoScanner.jsx";
 
@@ -52,7 +54,18 @@ export function clearAllAreaHistory(areas, history) {
   return { areas: [], history: [...history, areas] };
 }
 
+// App only provides the language, so every word below it can follow the choice.
 export default function App() {
+  return (
+    <LanguageProvider>
+      <PrivacyGuard />
+    </LanguageProvider>
+  );
+}
+
+function PrivacyGuard() {
+  const { language } = useLanguage();
+  const t = uiTranslations[language];
   const [imageUrl, setImageUrl] = useState(null);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -153,7 +166,7 @@ export default function App() {
       setError(
         err instanceof ScanError
           ? err.message
-          : "We couldn't check this photo. Choose it again to retry."
+          : SCAN_FAILED
       );
     } finally {
       if (scan.isCurrent()) setLoading(false);
@@ -179,100 +192,98 @@ export default function App() {
   }
 
   return (
-    <LanguageProvider>
-      <main className={tab === "history" ? "app is-history" : report ? "app has-results" : "app"}>
-        <header className="app-header">
-          <div className="app-header-title">
-            <h1>
-              <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 8V6a2 2 0 0 1 2-2h2m8 0h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2m-8 0H6a2 2 0 0 1-2-2v-2M6.5 12s2-4 5.5-4 5.5 4 5.5 4-2 4-5.5 4-5.5-4-5.5-4ZM12 12h.01" />
-              </svg>
-              Privacy Guard
-            </h1>
-            <p>Check your photo before you post it</p>
-          </div>
+    <main className={tab === "history" ? "app is-history" : report ? "app has-results" : "app"}>
+      <header className="app-header">
+        <div className="app-header-title">
+          <h1>
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 8V6a2 2 0 0 1 2-2h2m8 0h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2m-8 0H6a2 2 0 0 1-2-2v-2M6.5 12s2-4 5.5-4 5.5 4 5.5 4-2 4-5.5 4-5.5-4-5.5-4ZM12 12h.01" />
+            </svg>
+            Privacy Guard
+          </h1>
+          <p>{appText(language).subtitle}</p>
+        </div>
 
-          <LanguageSelector />
+        <LanguageSelector />
 
-          <div className="settings-action">
-            <button
-              ref={settingsButtonRef}
-              className="settings-trigger"
-              type="button"
-              aria-label="Settings"
-              aria-expanded={isSettingsOpen}
-              aria-controls="settings-panel"
-              disabled={!settings}
-              onClick={() => setIsSettingsOpen((open) => !open)}
-            >
-              <span aria-hidden="true">⚙</span>
-            </button>
-            <span
-              ref={savedNoteRef}
-              className="settings-saved-note"
-              role="status"
-              aria-live="polite"
-            >
-              Saved
-            </span>
-          </div>
-        </header>
+        <div className="settings-action">
+          <button
+            ref={settingsButtonRef}
+            className="settings-trigger"
+            type="button"
+            aria-label={t.settings}
+            aria-expanded={isSettingsOpen}
+            aria-controls="settings-panel"
+            disabled={!settings}
+            onClick={() => setIsSettingsOpen((open) => !open)}
+          >
+            <span aria-hidden="true">⚙</span>
+          </button>
+          <span
+            ref={savedNoteRef}
+            className="settings-saved-note"
+            role="status"
+            aria-live="polite"
+          >
+            {t.saved}
+          </span>
+        </div>
+      </header>
 
-        <PageTabs tab={tab} onChange={setTab} />
+      <PageTabs tab={tab} onChange={setTab} />
 
-        {/* Loads fresh data every time the tab opens */}
-        {tab === "history" && <HistoryPage />}
+      {/* Loads fresh data every time the tab opens */}
+      {tab === "history" && <HistoryPage />}
 
-        {settings && (
-          <SettingsPanel
-            settings={settings}
-            isOpen={isSettingsOpen}
-            onSave={handleSettingsSave}
-            onClose={closeSettings}
-            triggerRef={settingsButtonRef}
-          />
-        )}
-
-        <ImageUploader
-          onSelect={handleSelect}
-          disabled={loading || !settings}
-          visionAvailable={visionAvailable}
-          allowExternalAI={allowExternalAI}
-          onAllowExternalAIChange={setAllowExternalAI}
+      {settings && (
+        <SettingsPanel
+          settings={settings}
+          isOpen={isSettingsOpen}
+          onSave={handleSettingsSave}
+          onClose={closeSettings}
+          triggerRef={settingsButtonRef}
         />
+      )}
 
-        {loading && <ScanPreview imageUrl={imageUrl} />}
+      <ImageUploader
+        onSelect={handleSelect}
+        disabled={loading || !settings}
+        visionAvailable={visionAvailable}
+        allowExternalAI={allowExternalAI}
+        onAllowExternalAIChange={setAllowExternalAI}
+      />
 
-        {!report && (
-          <RiskReport report={report} loading={loading} />
-        )}
+      {loading && <ScanPreview imageUrl={imageUrl} />}
 
-        {error && <ScanStatus error={error} />}
+      {!report && (
+        <RiskReport report={report} loading={loading} />
+      )}
 
-        {report && (
-          <>
-            <div className="scan-results-column">
-              <RiskReport report={report} loading={loading} />
+      {error && <ScanStatus error={error} />}
 
-              <Advisor report={report} />
-            </div>
+      {report && (
+        <>
+          <div className="scan-results-column">
+            <RiskReport report={report} loading={loading} />
 
-            <div className="scan-photo">
-              <ImagePreview
-                imageUrl={imageUrl}
-                areas={areas}
-                defaultLevel={settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel}
-                onAreasChange={updateAreas}
-                onUndo={undo}
-                onClearAll={clearAll}
-                canUndo={history.length > 0}
-              />
-            </div>
-          </>
-        )}
+            <Advisor report={report} />
+          </div>
 
-        <VideoScanner disabled={!settings} />
-      </main>
-    </LanguageProvider>
+          <div className="scan-photo">
+            <ImagePreview
+              imageUrl={imageUrl}
+              areas={areas}
+              defaultLevel={settings?.defaultLevel ?? DEFAULT_SETTINGS.defaultLevel}
+              onAreasChange={updateAreas}
+              onUndo={undo}
+              onClearAll={clearAll}
+              canUndo={history.length > 0}
+            />
+          </div>
+        </>
+      )}
+
+      <VideoScanner disabled={!settings} />
+    </main>
   );
 }

@@ -48,6 +48,12 @@ export function boxTagClass({ x, y, width }) {
   return `box-tag${y < 0.07 ? " is-below" : ""}${x + width / 2 > 0.5 ? " is-right" : ""}`;
 }
 
+// English keeps the full name from the report. The other languages use the short name on the frame.
+export function areaName(area, language) {
+  if (area.source === "manual") return uiTranslations[language].manualArea;
+  return language === "en" ? area.type : typeLabel(historyText(language), area.findingType);
+}
+
 export default function ImagePreview({
   imageUrl,
   areas,
@@ -78,7 +84,7 @@ export default function ImagePreview({
   const [isExporting, setIsExporting] = useState(false);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewBlob, setPreviewBlob] = useState(null);
-  const [exportError, setExportError] = useState("");
+  const [exportError, setExportError] = useState(false);
   const openArea = areas.find((area) => area.id === openAreaId);
   const dragBox = dragStart && dragEnd ? getDragBox(dragStart, dragEnd) : null;
 
@@ -210,7 +216,7 @@ export default function ImagePreview({
     setIsPreviewOpen(false);
     setPreviewUrl(null);
     setPreviewBlob(null);
-    setExportError("");
+    setExportError(false);
   }
 
   async function handlePreview() {
@@ -219,7 +225,7 @@ export default function ImagePreview({
     exportOperationRef.current = operationId;
     activePreviewRef.current = operationId;
     setIsExporting(true);
-    setExportError("");
+    setExportError(false);
     setIsPreviewOpen(true);
 
     try {
@@ -229,7 +235,7 @@ export default function ImagePreview({
       setPreviewBlob(blob);
       setPreviewUrl(url);
     } catch {
-      if (activePreviewRef.current === operationId) setExportError(t.previewError);
+      if (activePreviewRef.current === operationId) setExportError(true);
     } finally {
       if (exportOperationRef.current === operationId) {
         exportOperationRef.current = null;
@@ -243,11 +249,11 @@ export default function ImagePreview({
     const operationId = nextExportIdRef.current++;
     exportOperationRef.current = operationId;
     setIsExporting(true);
-    setExportError("");
+    setExportError(false);
     try {
       await downloadCanvas(imgRef.current, areas);
     } catch {
-      setExportError(t.previewError);
+      setExportError(true);
     } finally {
       if (exportOperationRef.current === operationId) {
         exportOperationRef.current = null;
@@ -260,7 +266,7 @@ export default function ImagePreview({
     try {
       downloadBlob(previewBlob);
     } catch {
-      setExportError(t.previewError);
+      setExportError(true);
     }
   }
 
@@ -303,7 +309,7 @@ export default function ImagePreview({
             }}
             type="button"
             aria-label={(area.blurred === false ? t.areaNotBlurred : t.areaBlurred)
-              .replace("{type}", area.type)
+              .replace("{type}", areaName(area, language))
               .replace("{level}", t.blurLevels[area.level] ?? t.blurLevels[BLUR_LEVELS.SOLID])}
             aria-controls="blur-popover"
             aria-expanded={openAreaId === area.id}
@@ -367,7 +373,7 @@ export default function ImagePreview({
           {t.preview}
         </button>
       </div>
-      {exportError && !isPreviewOpen && <p className="export-error" role="alert">{exportError}</p>}
+      {exportError && !isPreviewOpen && <p className="export-error" role="alert">{t.previewError}</p>}
 
       <dialog
         ref={previewDialogRef}
@@ -383,7 +389,7 @@ export default function ImagePreview({
         {isExporting && (
           <p className="preview-loading" role="status" aria-live="polite">{t.preparingPreview}</p>
         )}
-        {exportError && <p className="export-error" role="alert">{exportError}</p>}
+        {exportError && <p className="export-error" role="alert">{t.previewError}</p>}
         {previewUrl && <img className="exported-image" src={previewUrl} alt={t.previewImageAlt} />}
         <div className="actions">
           <button
