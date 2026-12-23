@@ -8,7 +8,10 @@ import {
   downloadCanvas,
 } from "../utils/blur.js";
 import { uiTranslations } from "../utils/uiTranslations.js";
+import { historyText, typeLabel } from "../utils/historyTranslations.js";
+import { keepTagsReadable } from "../utils/tagLayout.js";
 import BlurPopover from "./BlurPopover.jsx";
+import "./BoxTag.css";
 
 const MIN_DRAG_SIZE = 0.01;
 
@@ -38,6 +41,11 @@ export function createManualArea(box, id, level) {
     level,
     blurred: true,
   };
+}
+
+// Keeps the tag inside the photo: under a box near the top, right-aligned on the right half.
+export function boxTagClass({ x, y, width }) {
+  return `box-tag${y < 0.07 ? " is-below" : ""}${x + width / 2 > 0.5 ? " is-right" : ""}`;
 }
 
 export default function ImagePreview({
@@ -79,6 +87,10 @@ export default function ImagePreview({
     if (!img || !img.complete) return;
     drawWithBlur(canvasRef.current, img, areas);
   }
+
+  useEffect(() => {
+    if (canvasWrapRef.current) return keepTagsReadable(canvasWrapRef.current);
+  }, [areas, language]);
 
   useEffect(redraw, [areas, imageUrl]);
 
@@ -279,7 +291,7 @@ export default function ImagePreview({
           />
         )}
 
-        {areas.map((area) => (
+        {areas.map((area, index) => (
           <button
             key={area.id}
             className={`box${area.blurred === false ? " is-marked" : ""}${openAreaId === area.id ? " is-selected" : ""}`}
@@ -299,7 +311,14 @@ export default function ImagePreview({
               activeTriggerRef.current = event.currentTarget;
               setOpenAreaId(area.id);
             }}
-          />
+          >
+            {area.source === "auto" && (
+              <span className={boxTagClass(area.box)} style={{ "--i": index }}>
+                {typeLabel(historyText(language), area.findingType)}
+                {Number.isFinite(area.confidence) && <>{" "}<bdi>{Math.round(area.confidence * 100)}%</bdi></>}
+              </span>
+            )}
+          </button>
         ))}
 
         {openArea && (

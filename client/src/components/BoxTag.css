@@ -1,0 +1,27 @@
+/* Name and confidence on a detection frame. Decoration only: never part of the download. */
+.box-tag {
+  position: absolute;
+  left: -1.5px;
+  bottom: 100%;
+  padding: 1px 5px;
+  background: var(--purple);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.box-tag.is-below { top: 100%; bottom: auto; }
+.box-tag.is-right { left: auto; right: -1.5px; }
+.box.is-marked .box-tag { background: #fff; color: #111; }
+@media (min-width: 768px) { .box-tag { font-size: 11px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .box-tag { animation: box-tag 300ms ease-out backwards; animation-delay: calc(var(--i, 0) * 90ms); }
+}
+@keyframes box-tag { from { opacity: 0; } }
+
+/* A tag without room appears when its own frame is pointed at or focused. */
+.box-tag[data-crowded] { visibility: hidden; }
+.box:hover, .box:focus-visible { z-index: 2; }
+.box:hover .box-tag, .box:focus-visible .box-tag { visibility: visible; }
