@@ -96,6 +96,13 @@ npm run build
 Then `chrome://extensions` → **Developer mode** → **Load unpacked** → choose `client/dist`.
 (The server must be running.)
 
+### WhatsApp Web (experimental)
+On `https://web.whatsapp.com`, the extension holds back one photo chosen with the attachment button and offers to check and cover it. WhatsApp gets a photo only after you choose the protected copy or the original, and you press Send yourself.
+
+- Drag and drop, paste and several photos at once are **not** checked.
+- Protection is not guaranteed: WhatsApp can change its page at any time.
+- The page scripts are in `client/public/whatsapp/`, and the panel is in `client/src/integrations/whatsapp/`.
+
 ## Team workflow
 - Never work directly on `main`.
 - `git checkout -b feature/<name>` → commit → push → Pull Request → a teammate reviews → merge.

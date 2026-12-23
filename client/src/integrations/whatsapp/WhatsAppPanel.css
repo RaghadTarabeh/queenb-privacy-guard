@@ -1,0 +1,23 @@
+.wa-panel { max-width: none; padding-block-end: 0; }
+.wa-panel h1:focus { outline: none; }
+.wa-photo { display: block; max-width: 100%; max-height: 46vh; margin: 12px auto; border-radius: 10px; }
+.wa-note { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.wa-warning { padding: 10px 12px; border: 1px solid var(--high); border-radius: 10px; background: var(--surface); color: var(--high); }
+
+/* The photo goes back to WhatsApp here, so the editor's own download button would confuse. */
+.wa-panel .preview .actions .primary { display: none; }
+.wa-panel .preview .actions { grid-template-columns: 1fr 1fr; }
+
+.wa-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline: -16px;
+  padding: 12px 16px;
+  border-block-start: 1px solid var(--popover-border);
+  background: var(--surface);
+}
+.wa-actions button { flex: 1 1 auto; }
