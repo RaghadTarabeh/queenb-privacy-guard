@@ -120,36 +120,36 @@ export const historyTranslations = {
 
   ar: {
     pages: "الصفحات",
-    scanTab: "فحص",
-    historyTab: "سجلّي",
-    saveHistory: "حفظ سجل عمليات الفحص",
-    privacy: "نحفظ النتيجة فقط (مثل «تم العثور على رقم هاتف»)، ولا نحفظ أبدًا صورتك أو الرقم نفسه. إيقاف الحفظ لا يحذف عمليات الفحص السابقة، بل تبقى حتى تحذفها.",
+    scanTab: "الفحص",
+    historyTab: "سجل الفحوصات",
+    saveHistory: "حفظ سجل فحوصاتي",
+    privacy: "نحفظ النتيجة فقط (مثل «تم العثور على رقم هاتف»)، ولا نحفظ أبدًا صورتك أو الرقم نفسه. إيقاف الحفظ لا يحذف الفحوصات السابقة، بل تبقى حتى تحذفيها.",
     notStoredOn: "لم يتمكن المتصفح من حفظ هذا الاختيار. السجل مفعّل الآن، لكنه سيتوقف عند إعادة تحميل الصفحة.",
-    notStoredOff: "لم يتمكن المتصفح من حفظ هذا الاختيار. السجل متوقف الآن، لكنه قد يعمل من جديد عند إعادة تحميل الصفحة. لمنع ذلك، امسح بيانات هذا الموقع من المتصفح.",
+    notStoredOff: "لم يتمكن المتصفح من حفظ هذا الاختيار. السجل متوقف الآن، لكنه قد يعمل من جديد عند إعادة تحميل الصفحة. لمنع ذلك، امسحي بيانات هذا الموقع من المتصفح.",
     noDatabase: "السجل غير متاح لأن قاعدة البيانات غير متصلة.",
     errors: {
-      unreachable: "تعذر الوصول إلى الخادم. تحقق من الاتصال وحاول مرة أخرى.",
-      unavailable: "السجل غير متاح الآن. حاول مرة أخرى لاحقًا.",
+      unreachable: "تعذر الوصول إلى الخادم. تحققي من الاتصال وحاولي مرة أخرى.",
+      unavailable: "السجل غير متاح الآن. حاولي مرة أخرى لاحقًا.",
     },
     statistics: "الإحصائيات",
-    photosChecked: "صور تم فحصها",
-    highRiskPhotos: "عالية الخطورة",
+    photosChecked: "عدد الصور المفحوصة",
+    highRiskPhotos: "منها بخطورة مرتفعة",
     mostFound: "الأكثر ظهورًا: {type}",
     nothingFoundYet: "لم يتم العثور على شيء بعد",
     insights: {
-      fewer_risky: "كانت صورك الخطرة هذا الأسبوع أقل من الأسبوع الماضي ({thisWeek} مقابل {lastWeek}). أحسنت! 💪",
-      tip_gps: "أكثر ما نعثر عليه هو الموقع المخفي في صورك. نصيحة: أوقف الموقع في إعدادات الكاميرا.",
-      tip_phone: "تظهر أرقام الهواتف كثيرًا في صورك. تحقق من لقطات الشاشة قبل مشاركتها.",
-      tip_address: "تظهر العناوين ولافتات الشوارع كثيرًا. تحقق من الخلفية قبل النشر.",
+      fewer_risky: "كانت صورك الخطرة هذا الأسبوع أقل من الأسبوع الماضي ({thisWeek} مقابل {lastWeek}). أحسنتِ! 💪",
+      tip_gps: "أكثر ما نعثر عليه هو الموقع المخفي في صورك. نصيحة: أوقفي خدمة الموقع في إعدادات الكاميرا.",
+      tip_phone: "تظهر أرقام الهواتف كثيرًا في صورك. تحققي من لقطات الشاشة قبل مشاركتها.",
+      tip_address: "تظهر العناوين ولافتات الشوارع كثيرًا. تحققي من الخلفية قبل النشر.",
       tip_school: "يظهر اسم مدرستك أو شعارها كثيرًا. قد يستخدمه الغرباء للعثور عليك.",
-      tip_id_number: "ظهرت أرقام هوية في صورك. لا تنشر المستندات أبدًا، حتى لو كانت مغطاة جزئيًا.",
-      tip_email: "تظهر عناوين البريد الإلكتروني كثيرًا في لقطات الشاشة. اقتصّها من الصورة قبل المشاركة.",
-      keep_going: "عدد الصور التي تم فحصها قبل النشر: {total}. واصل هكذا! 👑",
+      tip_id_number: "ظهرت أرقام هوية في صورك. لا تنشري المستندات أبدًا، حتى لو كانت مغطاة جزئيًا.",
+      tip_email: "تظهر عناوين البريد الإلكتروني كثيرًا في لقطات الشاشة. اقتطعيها من الصورة قبل المشاركة.",
+      keep_going: "عدد الصور التي تم فحصها قبل النشر: {total}. واصلي هكذا! 👑",
     },
     filterByRisk: "التصفية حسب مستوى الخطورة",
     all: "الكل",
-    riskFilters: { high: "مرتفع", medium: "متوسط", low: "منخفض", safe: "آمن" },
-    risks: { high: "خطورة مرتفعة", medium: "خطورة متوسطة", low: "خطورة منخفضة", safe: "آمن" },
+    riskFilters: { high: "مرتفعة", medium: "متوسطة", low: "منخفضة", safe: "آمنة" },
+    risks: { high: "خطورة مرتفعة", medium: "خطورة متوسطة", low: "خطورة منخفضة", safe: "آمنة" },
     filterByType: "نوع المعلومات",
     allTypes: "كل الأنواع",
     filterByTime: "الوقت",
@@ -157,18 +157,18 @@ export const historyTranslations = {
     last7Days: "آخر 7 أيام",
     last30Days: "آخر 30 يومًا",
     loading: "جارٍ التحميل...",
-    noMatches: "لا توجد عمليات فحص تطابق هذه التصفية.",
-    noScans: "لا توجد عمليات فحص بعد. افحص صورة وستظهر هنا.",
-    historyOff: "السجل متوقف. فعّله لمتابعة تقدمك.",
-    scanList: "عمليات الفحص المحفوظة",
+    noMatches: "لا توجد فحوصات تطابق هذه التصفية.",
+    noScans: "لا توجد فحوصات بعد. افحصي صورة وستظهر هنا.",
+    historyOff: "السجل متوقف. فعّليه لمتابعة تقدمك.",
+    scanList: "الفحوصات المحفوظة",
     nothingPersonal: "لم يتم العثور على معلومات شخصية",
     deleteScan: "حذف الفحص بتاريخ {date}",
     showMore: "عرض المزيد",
-    deleteAll: "حذف كل السجل",
-    confirmDeleteAll: "هل تريد حذف كل سجل الفحص؟ لا يمكن التراجع عن ذلك.",
+    deleteAll: "حذف سجل فحوصاتي بالكامل",
+    confirmDeleteAll: "هل تريدين حذف سجل فحوصاتك بالكامل؟ لا يمكن التراجع عن ذلك.",
     types: {
-      gps: "الموقع", device: "طراز الهاتف", id_card: "بطاقة هوية", id_number: "رقم هوية",
-      phone: "رقم هاتف", email: "بريد إلكتروني", credit_card: "بطاقة ائتمان", social_handle: "اسم مستخدم",
+      gps: "بيانات الموقع الجغرافي", device: "معلومات الجهاز المحفوظة في الصورة", id_card: "بطاقة هوية", id_number: "رقم الهوية",
+      phone: "رقم الهاتف", email: "البريد الإلكتروني", credit_card: "بطاقة ائتمان", social_handle: "اسم مستخدم",
       boarding_pass: "بطاقة صعود الطائرة", qr_code: "رمز QR", barcode: "باركود", address: "عنوان",
       license_plate: "لوحة مركبة", school: "مدرسة", passport: "جواز سفر", document: "مستند",
       house_number: "رقم منزل", street_sign: "لافتة شارع", package_label: "ملصق طرد",
@@ -184,6 +184,13 @@ export function historyText(language) {
 // fill("{a} vs {b}", { a: 1, b: 2 }) -> "1 vs 2"
 export function fill(text, values) {
   return text.replace(/\{(\w+)\}/g, (match, name) => (Object.hasOwn(values, name) ? String(values[name]) : match));
+}
+
+// countText("ar", { one: "…", few: "{count} …", other: "{count} …" }, 3) picks the plural form of
+// the language. Arabic has six forms, Hebrew and English need only "one" and "other".
+export function countText(language, forms, count) {
+  const form = new Intl.PluralRules(language).select(count);
+  return fill(Object.hasOwn(forms, form) ? forms[form] : forms.other, { count });
 }
 
 export function typeLabel(text, type) {
